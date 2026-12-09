@@ -90,7 +90,27 @@ optional sensors (DHT temperature/humidity, current draw, clap, wave) and OTA.
 Tested agents: works with any agent able to run local shell commands.
 ```
 
-## Cena
+## Cena a plán monetizace
 
-První vydání: **Free** (bez nutnosti Stripe/KYC). Po prvních recenzích zvážit $5.
-Pozor: uživatelé free verze budou po zpoplatnění muset zaplatit.
+**Start: Free** (bez nutnosti Stripe/KYC) – cíl: recenze, ověření instalace u reálných
+uživatelů, data o zájmu z Creator Studia (page views, uses).
+
+**Přechod na placené – připraveno od začátku:**
+
+1. **Kritéria pro přepnutí** (stačí splnit většinu):
+   - alespoň ~5 recenzí / vyšší desítky uses,
+   - žádné nevyřešené problémy s instalací od uživatelů,
+   - ověřeno na min. 2 agentech (Claude + další).
+2. **Před přepnutím** dokončit Stripe Connect onboarding + KYC (IBAN, doklad,
+   FO/OSVČ) – bez toho nelze placený skill aktivovat. Lze udělat kdykoli předem.
+3. **Cena po přepnutí: $5** (z toho 70 % = $3.50/prodej). Po dalších recenzích
+   případně $9.99 (medián placených skillů).
+4. **Pozor:** stávající free uživatelé po zpoplatnění ztrácí přístup a museli by
+   koupit. Proto přepnout spíš dřív (malá uživatelská báze), nebo alternativa:
+   nechat free verzi beze změny a vydat placenou „Pro“ variantu jako druhý skill
+   (např. + pokročilé scénáře/automatizace) a využít bundly.
+5. **Při přepnutí** využít time-boxed launch slevu (zobrazuje se na kartě skillu
+   i v marketplace) a ohlásit to jako update – každá nová verze je důvod k postu.
+
+**Průběžně (zvyšuje hodnotu před zpoplatněním):** shipovat updaty (pro kupce
+zdarma, pro ranking signál aktivity), sbírat feedback z recenzí do changelogu.
