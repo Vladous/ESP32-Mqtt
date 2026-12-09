@@ -83,8 +83,9 @@ Doporuceny format zapisu:
 
 ## mqttHandler (mqttHandler.cpp, mqttHandler.h)
 
-- Aktualni verze: `5.2`
+- Aktualni verze: `5.3`
 - Historie:
+  - `2026-12-09 | 5.3 | callbackSettingsGet vraci vsechna nocni nastaveni vzdy (ulozene hodnoty vs. aktivace jsou dve ruzne veci), aby sla zmena pres settings:set overit i pri vypnutem nocnim rezimu.`
   - `2026-12-09 | 5.2 | Po MQTT prikazu (callbackDevice) se nastavi PoslatOnOff, takze zarizeni odesle stavovou zpravu okamzite misto cekani na dalsi periodicky cyklus. Sjednoceno s chovanim lokalnich vstupu.`
   - `2026-07-21 | 5.1 | Doplneno chytre vyhlazovani RSSI pri telemetrii a stabilizace signalu bez zmeny topicu nebo payloadu.`
   - `2026-07-17 | 5.0 | Pridano rizeni DB sync po restartu (request, retry, timeout, fallback no-data/no-response) a ochrana proti predcasnemu prepisu stavu.`
@@ -92,8 +93,9 @@ Doporuceny format zapisu:
 
 ## NetConnect (NetConnect.cpp, NetConnect.h)
 
-- Aktualni verze: `5.5`
+- Aktualni verze: `5.7`
 - Historie:
+  - `2026-12-09 | 5.7 | Doplnena chybejici hranice slabeho RSSI (-75 dBm), kterou pouziva rizeny Wi-Fi roaming; oprava chyby kompilace.`
   - `2026-09-05 | 5.5 | Ochrana proti pripojovani s prazdnymi Wi-Fi udaji a pravidelne hledani silnejsiho AP se stejnym SSID.`
   - `2026-07-21 | 5.4 | Obnoven rizeny roaming jen pri opravdu slabem signalu s delsim intervalem scanu a prisnejsimi podminkami pro prepinani AP.`
   - `2026-07-17 | 5.3 | Presun rizeni modre sitove LED z hlavniho ino do NetConnect a pridani zpozdeneho zhasnuti, aby kratke WiFi/MQTT reconnecty nezpusobovaly probliky.`
@@ -104,8 +106,9 @@ Doporuceny format zapisu:
 
 ## ota (ota.cpp, ota.h)
 
-- Aktualni verze: `4.0`
+- Aktualni verze: `4.1`
 - Historie:
+  - `2026-12-09 | 4.1 | OTA je ve výchozím stavu vypnuté; povolí se jen při lokálním nastavení hesla dlouhého alespoň 16 znaků v ignorovaném ota_secrets.h.`
   - `2026-07-14 | 4.0 | Inicialni zapis podle MODULE_VERSION_OTA.`
 
 ## sensors (sensors.cpp, sensors.h)

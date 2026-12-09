@@ -40,6 +40,9 @@ $script = Join-Path $t 'esp32-mqtt-controller\scripts\mqtt_control.py'
 $cfg = Join-Path $t 'test.env'
 $topic = "esp32mqtt-selftest-$(Get-Random)"
 
+$unitOut = python (Join-Path $PSScriptRoot 'test_cli_unit.py') 2>&1 | Out-String
+Assert 'cli unit: DB-sync wait timing bounds' ($LASTEXITCODE -eq 0 -and $unitOut -match 'PASS')
+
 # Native commands write errors to stderr; with EAP=Stop Windows PowerShell
 # would turn redirected stderr into a terminating NativeCommandError.
 $ErrorActionPreference = 'Continue'
@@ -88,7 +91,22 @@ if ($Online) {
     Assert 'status full: devices decoded'   ("$($json.enabled_devices)" -match 'RGB')
     Assert 'status full: note is null'      ($null -eq $json.note)
     $out = python $script --config $cfg set NightStartHour 22 2>&1 | Out-String
-    Assert 'cli: set prints verification line' ($out -match 'Verification:')
+    Assert 'cli: night hour verifies while night mode is off' ($out -match 'NightStartHour = 22 - confirmed')
+    $out = python $script --config $cfg set NightKontrolLed false 2>&1 | Out-String
+    Assert 'cli: disabled night mode value verifies after disabling' ($out -match 'NightKontrolLed = False - confirmed')
+    $out = python $script --config $cfg rgb on --color 128 0 255 2>&1 | Out-String
+    Assert 'cli: control subscribes first and captures immediate state' ($out -match 'State report observed after command' -and $out -match 'spectrumRGB')
+    Stop-Process -Id $resp.Id -ErrorAction SilentlyContinue
+    Start-Sleep 2
+
+    # Deferred state simulates the short-interval DB-sync retry/fallback window;
+    # the fake does not implement the firmware's actual db-sync MQTT protocol.
+    $topicBoot = "$topic-boot"
+    @("MQTT_BROKER=test.mosquitto.org", "DEVICE_TOPIC=$topicBoot") | Set-Content $cfg
+    $resp = Start-Process python -ArgumentList "$PSScriptRoot\fake_device.py", $topicBoot, 'boot' -PassThru -NoNewWindow
+    Start-Sleep 5
+    $json = python $script --config $cfg status --timeout 1 | ConvertFrom-Json
+    Assert 'status boot: extends short timeout through deferred state window' ($null -ne $json.settings -and $null -ne $json.state)
     Stop-Process -Id $resp.Id -ErrorAction SilentlyContinue
     Start-Sleep 2
 

@@ -81,6 +81,10 @@ owner-only permissions on Linux/macOS). An alternative path can be given with
      `ArduinoJson`, `PubSubClient` (raise `MQTT_MAX_PACKET_SIZE` to 1024 in
      `PubSubClient.h` for payloads over 238 bytes), `WiFiManager`, `DHTesp`
      (only with the DHT sensor).
+  - OTA is disabled unless a private password of at least 16 characters is
+    configured. Copy `ota_secrets.example.h` to `ota_secrets.h`, set the
+    password locally, and never commit or share `ota_secrets.h`. Without this
+    file the firmware still builds, but Arduino OTA stays off.
    - On first boot the device opens a WiFiManager captive portal (connect to
      its Wi-Fi access point). The user enters their Wi-Fi credentials **and
      the MQTT broker address and port there** – the broker is NOT configured
@@ -125,10 +129,15 @@ in `references/mqtt-protocol.md`.
 
 ## Output format (how to respond to the user)
 
-- **A sent command is not a confirmed change.** The script prints that the
-  broker accepted the message (QoS 1); that does NOT prove the device executed
-  it. Tell the user the command was *sent*. To verify, run `status`: the state
-  report must show the new value. **Note this is the device-reported logical
+- **A sent command is not a confirmed change.** For `led`, `rgb`, and `relay`,
+  the script subscribes first, reads `CekejOdeslat`, publishes the command,
+  and waits for a subsequent state report (8 seconds normally; after boot,
+  up to the firmware's 30-second DB-sync timeout plus two report cycles and
+  10 seconds of margin, capped at 300 seconds).
+  The broker's QoS 1 confirmation proves only broker delivery. A later state
+  report is not a command-specific ACK; check that its reported value matches
+  the request. If no state arrives, use `status` to wait for the next periodic
+  report. **Note this is the device-reported logical
   state** – the firmware reports its internal variables and has no physical
   feedback (it does not measure whether the relay contact actually closed or
   the LED actually lit). Say "the device reports the relay as ON", not "the
@@ -146,13 +155,15 @@ in `references/mqtt-protocol.md`.
   - `other_messages` – anything else seen on the topic.
   It waits until BOTH settings and a state report arrive. The settings reply
   is immediate; once it reveals the device's actual `CekejOdeslat`, the wait
-  extends automatically to cover one full report cycle (cap 300 s), so the
-  default `--timeout 35` is usually fine. From firmware 5.2 (mqttHandler) the
-  device also reports immediately after each MQTT command, so verification
-  after a command is fast; on older firmware it waits for the next periodic
-  cycle. **After a fresh boot the first state report takes ~2–3 report cycles**
-  (~60 s at the default 20 s interval – scales with `CekejOdeslat`) because of
-  the firmware's DB-sync wait. Summarize for the
+  extends automatically to cover the firmware's 30-second DB-sync timeout,
+  up to two report cycles, and 10 seconds of margin (hard cap 300 s);
+  `--timeout` is a minimum wait. From
+  firmware 5.2 (mqttHandler) the device also reports immediately after each
+  MQTT command once its boot DB-sync wait has resolved; control commands
+  subscribe before publishing and extend their wait to cover a deferred report.
+  **After a fresh boot the first state report may be delayed by DB-sync
+  retries.** At the default 20 s interval it is typically around 60 s;
+  the timing depends on `CekejOdeslat`. Summarize for the
   user as a short bullet list; mention the `note` if present; do not dump raw
   JSON unless asked.
 - On failure (timeout, connection refused): the script prints which step failed

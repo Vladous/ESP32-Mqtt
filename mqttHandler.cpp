@@ -270,15 +270,14 @@ void callbackSettingsGet() {
   responseDoc["TeplotaChip"] = (int)temperatureRead();
   responseDoc["Verze"] = MAIN_VERSION;
   
-  // Noční režim kontrolních LED
-  if (defaultConfig.NightKontrolLed) {
-    responseDoc["NightKontrolLed"] = defaultConfig.NightKontrolLed;
-    responseDoc["NightKontrolLedEnable"] = defaultConfig.NightKontrolLedEnable;
-    responseDoc["NightStartHour"] = defaultConfig.NightStartHour;
-    responseDoc["NightStartMin"] = defaultConfig.NightStartMin;
-    responseDoc["NightEndHour"] = defaultConfig.NightEndHour;
-    responseDoc["NightEndMin"] = defaultConfig.NightEndMin;
-  }
+  // Noční režim kontrolních LED - uložené hodnoty vracíme vždy, aby šla
+  // změna přes settings:set ověřit i při vypnutém nočním režimu
+  responseDoc["NightKontrolLed"] = defaultConfig.NightKontrolLed;
+  responseDoc["NightKontrolLedEnable"] = defaultConfig.NightKontrolLedEnable;
+  responseDoc["NightStartHour"] = defaultConfig.NightStartHour;
+  responseDoc["NightStartMin"] = defaultConfig.NightStartMin;
+  responseDoc["NightEndHour"] = defaultConfig.NightEndHour;
+  responseDoc["NightEndMin"] = defaultConfig.NightEndMin;
   
   char responseOut[1024];
   serializeJson(responseDoc, responseOut);

@@ -68,8 +68,8 @@ bool setupWiFi() {
 
   if (WiFi.isConnected()) {
     // Připojeno přes uložené údaje, WiFiManager není potřeba.
-    strcpy(ssid, WiFi.SSID().c_str());
-    strcpy(password, WiFi.psk().c_str());
+    strlcpy(ssid, WiFi.SSID().c_str(), sizeof(ssid));
+    strlcpy(password, WiFi.psk().c_str(), sizeof(password));
 
     Preferences preferences;
     preferences.begin(PREF_NAMESPACE, true); // pouze pro čtení
@@ -107,10 +107,10 @@ bool setupWiFi() {
 
   if (wifiManager.autoConnect(apName.c_str())) {
     // Připojeno OK → načti hodnoty
-    strcpy(ssid, WiFi.SSID().c_str());
-    strcpy(password, WiFi.psk().c_str());
-    strcpy(mqtt_server, custom_mqtt_server.getValue());
-    strcpy(mqtt_port, custom_mqtt_port.getValue());
+    strlcpy(ssid, WiFi.SSID().c_str(), sizeof(ssid));
+    strlcpy(password, WiFi.psk().c_str(), sizeof(password));
+    strlcpy(mqtt_server, custom_mqtt_server.getValue(), sizeof(mqtt_server));
+    strlcpy(mqtt_port, custom_mqtt_port.getValue(), sizeof(mqtt_port));
     // strcpy(mqtt_username, custom_mqtt_username.getValue());
     // strcpy(mqtt_password, custom_mqtt_password.getValue());
 

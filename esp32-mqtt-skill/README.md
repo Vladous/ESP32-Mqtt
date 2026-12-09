@@ -56,6 +56,8 @@ under its provider's privacy terms.
 - MQTT traffic is **not encrypted** (no TLS) and the device connects
   anonymously: run this only on a private, trusted network and do not send
   sensitive data over it.
+- Arduino OTA is disabled by default; enabling it requires a private password
+  of at least 16 characters in the local, git-ignored `ota_secrets.h` file.
 - Destructive actions (restart, factory reset) require your explicit
-  confirmation; settings changes go through a validated whitelist with range
-  checks.
+  confirmation; settings changes go through a client-side whitelist with range
+  checks (the firmware itself does not enforce those ranges).

@@ -24,6 +24,7 @@ import argparse
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -77,6 +78,21 @@ SETTINGS_KEYS = {
 
 # Keys the firmware applies only after a reboot (Ticker timers).
 RESTART_KEYS = ("CekejOdeslat", "CekejMereni")
+DB_SYNC_TIMEOUT_SECONDS = 30
+STATE_WAIT_SAFETY_SECONDS = 10
+MAX_STATE_WAIT_SECONDS = 300
+
+
+def state_wait_window(cycle_seconds, minimum=8):
+    """Bound the wait for DB-sync-deferred state using firmware timing constants."""
+    try:
+        cycle = float(cycle_seconds or 0)
+    except (TypeError, ValueError):
+        cycle = 0
+    if cycle <= 0:
+        return min(minimum, MAX_STATE_WAIT_SECONDS)
+    boot_window = DB_SYNC_TIMEOUT_SECONDS + 2 * cycle + STATE_WAIT_SAFETY_SECONDS
+    return min(max(minimum, boot_window), MAX_STATE_WAIT_SECONDS)
 
 
 def default_config_path():
@@ -222,6 +238,71 @@ def publish(cfg, payload):
     )
 
 
+def subscribe_ready(client, topic):
+    """Start the network loop and wait until the broker confirms subscription."""
+    subscribed = threading.Event()
+    client.on_subscribe = lambda *_args: subscribed.set()
+    client.loop_start()
+    client.subscribe(topic, qos=1)
+    if not subscribed.wait(10):
+        client.loop_stop()
+        client.disconnect()
+        sys.exit("Broker did not confirm the MQTT subscription within 10 s.")
+
+
+def control_and_observe(cfg, payload, wait_seconds=8):
+    """Subscribe before sending; extend the observation window for boot/DB sync."""
+    observed = {"state": None}
+    observed["settings"] = None
+    sent_at = [None]
+
+    def on_message(_client, _userdata, msg, *_args):
+        if sent_at[0] is None or time.monotonic() < sent_at[0]:
+            return
+        try:
+            doc = json.loads(msg.payload)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return
+        if classify_message(doc) == "state":
+            if sent_at[0] is not None and time.monotonic() >= sent_at[0]:
+                observed["state"] = doc
+        elif classify_message(doc) == "settings":
+            observed["settings"] = doc
+
+    client = make_client(cfg)
+    client.on_message = on_message
+    subscribe_ready(client, cfg["topic"])
+    # Learn the device's report interval before issuing the command. During the
+    # firmware's boot DB-sync wait, its immediate state report is deferred too.
+    client.publish(cfg["topic"], json.dumps({"settings": "get"}), qos=1)
+    settings_deadline = time.monotonic() + 3
+    while observed["settings"] is None and time.monotonic() < settings_deadline:
+        time.sleep(0.05)
+
+    sent_at[0] = time.monotonic()
+    info = client.publish(cfg["topic"], json.dumps(payload), qos=1)
+    info.wait_for_publish(timeout=10)
+    if not info.is_published():
+        client.loop_stop()
+        client.disconnect()
+        sys.exit("Publish failed (no broker confirmation). Check broker access/auth.")
+    print(f"Command sent to topic '{cfg['topic']}': {json.dumps(payload)}")
+    print("Broker confirmed delivery (QoS 1); waiting for a device state report.")
+    wait_window = state_wait_window(
+        (observed["settings"] or {}).get("CekejOdeslat"), wait_seconds
+    )
+    deadline = time.monotonic() + wait_window
+    while observed["state"] is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    client.loop_stop()
+    client.disconnect()
+    if observed["state"] is None:
+        print("Verification: no state report observed after command - NOT confirmed.")
+    else:
+        print("State report observed after command (not a command-specific ACK):")
+        print(json.dumps(observed["state"], ensure_ascii=False, indent=2))
+
+
 def decode_device_list(bitmask):
     """Translate the DeviceType bitmask into device names."""
     try:
@@ -252,10 +333,11 @@ def status(cfg, timeout):
 
     The settings reply is immediate. State reports repeat every CekejOdeslat
     seconds and, from firmware 5.2, also follow each MQTT command. After a
-    fresh boot the first report takes ~2-3 cycles (DB-sync wait; ~60 s at the
-    default 20 s interval, longer intervals scale accordingly). Once the reply
-    reveals the device's actual CekejOdeslat, the wait extends automatically
-    to cover one full cycle (capped at 300 s).
+    fresh boot the first report is deferred by DB-sync retries (~60 s at the
+    default 20 s interval). Once the reply reveals CekejOdeslat, the wait
+    extends to cover the firmware's 30-second DB-sync timeout, up to two
+    report cycles, and 10 seconds of margin (capped at 300 s). The user timeout
+    is a minimum, not a way to bypass the hard 300-second safety limit.
     """
     result = {
         "settings": None,         # reply to {"settings":"get"}
@@ -284,25 +366,26 @@ def status(cfg, timeout):
 
     client = make_client(cfg)
     client.on_message = on_message
-    client.subscribe(cfg["topic"], qos=1)
-    client.loop_start()
+    subscribe_ready(client, cfg["topic"])
     client.publish(cfg["topic"], json.dumps({"settings": "get"}), qos=1)
 
     start = time.monotonic()
-    deadline = start + timeout
+    wait_cap = min(timeout, 300)
+    deadline = start + wait_cap
     extended = False
     while time.monotonic() < deadline:
         if result["settings"] is not None and result["state"] is not None:
             break
         if result["settings"] is not None and not extended:
-            # Extend the wait to cover one full report cycle of THIS device.
+            # DB-sync timeout/retry resolution is checked only on report cycles.
             extended = True
             try:
                 cycle = float(result["settings"].get("CekejOdeslat") or 0)
             except (TypeError, ValueError):
                 cycle = 0
             if cycle > 0:
-                deadline = max(deadline, min(time.monotonic() + cycle + 10, start + 300))
+                window = state_wait_window(cycle, timeout)
+                deadline = max(deadline, min(start + window, start + 300))
         time.sleep(0.1)
 
     client.loop_stop()
@@ -310,7 +393,7 @@ def status(cfg, timeout):
 
     if result["settings"] is None and result["state"] is None:
         sys.exit(
-            f"No reply from device on topic '{cfg['topic']}' within {timeout}s. "
+            f"No reply from device on topic '{cfg['topic']}' within {wait_cap:g}s. "
             "Check: device powered and on Wi-Fi, DEVICE_TOPIC matches DeskName, "
             "device and this machine on the same broker."
         )
@@ -319,7 +402,8 @@ def status(cfg, timeout):
         result["note"] = (
             f"Settings received but no state report in the wait window. This "
             f"device reports every {cycle} s; after a fresh boot the first "
-            "report takes ~2-3 cycles (DB-sync wait). Re-run status later or "
+            "report may be delayed by DB-sync timeout/retries and report cycles. "
+            "Re-run status later or "
             "with a longer --timeout."
         )
     elif result["settings"] is None:
@@ -452,16 +536,16 @@ def main():
         payload = {"device": args.target, "state": args.state}
         if args.brightness is not None:
             payload["brightness"] = args.brightness
-        publish(cfg, payload)
+        control_and_observe(cfg, payload)
     elif args.command == "rgb":
         payload = {"device": "RGB", "state": args.state}
         if args.color:
             if any(not 0 <= v <= 255 for v in args.color):
                 sys.exit("Each RGB component must be 0-255.")
             payload["spectrumRGB"] = args.color
-        publish(cfg, payload)
+        control_and_observe(cfg, payload)
     elif args.command == "relay":
-        publish(cfg, {"device": "RELAY", "state": args.state})
+        control_and_observe(cfg, {"device": "RELAY", "state": args.state})
     elif args.command == "status":
         if not (args.timeout > 0 and args.timeout < float("inf")):  # rejects nan too
             sys.exit("--timeout must be a positive finite number of seconds.")

@@ -91,6 +91,7 @@ void connectToNetwork() {
   const unsigned long roamScanIntervalMs = 300000UL;  // 5 min
   const unsigned long roamMinConnectedMs = 180000UL;  // minimálně 3 minuty na aktuálním AP
   const int roamMinImprovementDb = 14;                // přepínat jen při výrazně lepším signálu
+  const int roamWeakRssiThreshold = -75;               // slabý signál v dBm
 
   const unsigned long now = millis();
 

@@ -31,8 +31,8 @@ open-source ESP32-Mqtt firmware (MIT).
 
 1. Turns lights and relays on/off and dims LEDs (0–255) from natural-language requests
 2. Sets any RGB color on the LED output
-3. Reads live device status and verifies the device-reported state after commands: states, brightness, color, temperature, humidity, Wi-Fi signal
-4. Changes device settings safely through a validated whitelist with range checks (reporting interval, units, night mode)
+3. Reads device status and captures a later reported state after supported commands: output states, brightness, color and Wi-Fi signal; temperature/humidity require an enabled DHT sensor
+4. Changes device settings through a client-side whitelist and range checks (the firmware itself does not enforce ranges)
 5. Guides you through building and flashing the open-source ESP32-Mqtt firmware and first-boot setup
 6. Keeps credentials local: broker details stay in a per-user config file, never in the chat
 
@@ -57,13 +57,15 @@ JSON payloads.
 **How it works:** this skill teaches your agent the complete MQTT protocol of
 the open-source ESP32-Mqtt firmware (MIT licensed). A small, auditable Python
 CLI publishes the commands: on/off and dimming for up to three white LEDs, any
-RGB color, and a relay. A status command reads the device-reported state back,
-so the agent can verify a command was accepted by the device instead of just
-assuming it did. Configuration lives in one per-user file created by an init
+RGB color, and a relay. Control commands subscribe before publishing, then
+capture a subsequent device state report when firmware 5.2 or newer sends one.
+That report shows the device's reported state; it is not a command-specific
+acknowledgment. Configuration lives in one per-user file created by an init
 command; your broker password never appears in the chat or in command lines.
 
 **Why this beats prompting it yourself:** the agent gets the exact topic
-structure, payload schemas, a validated settings whitelist with range checks,
+structure, payload schemas, a client-side settings whitelist with range checks
+(the firmware does not enforce those ranges),
 troubleshooting steps and worked examples - no guessing, no malformed
 payloads, no accidental misconfiguration.
 
@@ -73,7 +75,9 @@ paho-mqtt package. A LOLIN S2 Mini (ESP32-S2) board flashed with the
 ESP32-Mqtt firmware, which you download from its public repository (MIT).
 
 **Known limitations:** the firmware connects to the broker anonymously and
-without TLS - use a private broker only. The default firmware configuration
+without TLS - use a private broker only. Arduino OTA is disabled by default;
+enabling it requires a private password of at least 16 characters in a local,
+git-ignored file. The default firmware configuration
 enables just the RGB LED; white LEDs, the relay and sensors are enabled in
 config.h. Other ESP32 boards than the LOLIN S2 Mini require editing the pin
 mapping. Status shows the device-reported logical state; the hardware has no
@@ -93,21 +97,19 @@ Agent:
 1. Runs: python mqtt_control.py rgb on --color 128 0 255
    Output: Command sent to topic 'Svetlo_05':
    {"device": "RGB", "state": "on", "spectrumRGB": [128, 0, 255]}
-   Note: the broker confirmed delivery; this does NOT confirm the device
-   executed it.
-2. Runs: python mqtt_control.py status
-   Output (shortened): {"enabled_devices": ["RGB"], "state": {"devices":
-   [{"device": "RGB", "state": "on", "spectrumRGB": [128, 0, 255]}],
-   "signal": -55}}
-3. Replies: "The command was sent, and the device subsequently reported the
-   requested state - RGB strip ON with color 128/0/255 (purple). Wi-Fi signal
-   is good (-55 dBm). Note this is the state the device reports; the hardware
-   has no physical light sensor."
+   Output: broker confirmed delivery; waiting for a device state report.
+   The command listener was already subscribed before publishing.
+2. Output (shortened): {"devices": [{"device": "RGB", "state": "on",
+   "spectrumRGB": [128, 0, 255]}], "signal": -55}
+3. Replies: "The command was sent, and the device reported RGB ON with color
+   128/0/255 (purple) afterwards. This is the device-reported state; the
+   hardware has no physical light sensor."
 
 You: "What's the temperature in the workshop?"
 
-Agent runs status again and replies: "22.5 °C at 45 % humidity, measured by
-the DHT sensor on your ESP32."
+Agent runs status again and replies with a temperature only if the optional
+DHT sensor is connected and enabled (`useTemp=true` in `config.h`). The default
+configuration has `useTemp=false`, so no DHT reading is available by default.
 ```
 
 ## Technical details (volitelné)
@@ -128,8 +130,10 @@ and OTA. Source public under MIT.
 ```
 Requires an AI agent with local shell execution and network access to your
 MQTT broker (cloud-hosted agents without access to your LAN will not work).
-Python 3.11+. Device: LOLIN S2 Mini (ESP32-S2); other boards need a pin-map
-edit.
+Python 3.11+. Install `paho-mqtt` from PyPI before using network commands;
+this installation needs access to PyPI and its package distribution hosts.
+During normal operation the CLI connects only to the configured MQTT broker.
+Device: LOLIN S2 Mini (ESP32-S2); other boards need a pin-map edit.
 ```
 
 ## Categories / Tags
@@ -139,7 +143,9 @@ Tagy: esp32, mqtt, smart home, iot, lights, relay, home automation, mosquitto.
 
 ## Permissions (kontrola po detekci ze ZIPu)
 
-Očekávané: shell/python execution; síť (MQTT broker uživatele); čtení a zápis
+Očekávané: shell/python execution; síť při instalaci závislosti (PyPI a jeho
+distribuční servery), síť při běžném provozu pouze k MQTT brokeru uživatele;
+čtení a zápis
 jednoho konfiguračního souboru v uživatelském profilu
 (`%APPDATA%\esp32-mqtt\.env` / `~/.config/esp32-mqtt/.env`); čtení proměnných
 prostředí (MQTT_BROKER, MQTT_PORT, MQTT_USER, MQTT_PASS, DEVICE_TOPIC). Nic

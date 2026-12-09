@@ -94,11 +94,14 @@ On connecting to the broker the device publishes a request to
 `<DEVICE_TOPIC>/db-sync` asking an optional external database service to
 restore its last state, and holds state reports until the sync resolves.
 Retries and the ~30 s timeout are evaluated inside the periodic report cycle
-(`CekejOdeslat`), so if nothing answers, the first state report goes out after
-roughly 2–3 cycles – **~60 s after power-on with the default 20 s interval,
-proportionally longer with larger intervals**. This is normal when no DB
-service exists. Publishing `{"dbSyncDone":1}` to `<DEVICE_TOPIC>` ends the
-wait immediately.
+(`CekejOdeslat`). Without a response, the retry limit or timeout releases the
+wait, then the state is sent on the next report cycle. That is typically
+**~60 s after power-on with the default 20 s interval**; shorter intervals
+can still take ~30 s because of the retry/timeout rules, and longer intervals
+can take longer. The CLI allows for the 30 s DB-sync timeout, up to two report
+cycles and 10 s of margin (hard cap 300 s). This is normal when no DB service
+exists. Publishing `{"dbSyncDone":1}` to `<DEVICE_TOPIC>` ends the wait
+immediately.
 
 ## Connection facts
 

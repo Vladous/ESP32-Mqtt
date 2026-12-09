@@ -23,8 +23,10 @@ python mqtt_control.py led LED1 on
 
 Published to `<DEVICE_TOPIC>`: `{"device": "LED1", "state": "on"}`
 
-The script reports the command was **sent** (broker-confirmed). Tell the user it
-was sent; to claim the light is actually on, verify with `status` first.
+The script subscribes before publishing, then waits up to 8 seconds for a
+subsequent state report. It reports the command as **sent** when the broker
+confirms delivery. A later matching state report is device-reported evidence,
+not a command-specific acknowledgment or physical feedback.
 
 ## "Dim the light to about half"
 
@@ -38,15 +40,13 @@ Published: `{"device": "LED1", "state": "on", "brightness": 128}`
 
 ```bash
 python mqtt_control.py rgb on --color 128 0 255
-python mqtt_control.py status
 ```
 
-First command publishes `{"device": "RGB", "state": "on", "spectrumRGB": [128, 0, 255]}`.
-From firmware 5.2 the device reports its state immediately after the command,
-so `status` confirms quickly (older firmware reports on the next periodic
-cycle). `status` must show the new color in `state.devices` before confirming
-to the user – phrased as the **device-reported state** ("the device reports the
-RGB as on"), since the firmware has no physical feedback on outputs.
+The command publishes `{"device": "RGB", "state": "on", "spectrumRGB": [128, 0, 255]}`.
+The CLI is already subscribed before publishing. From firmware 5.2 it can
+capture the resulting immediate state report; older firmware may not report
+within the 8-second window. Confirm only a matching **device-reported state**
+("the device reports the RGB as on"); the firmware has no physical feedback.
 
 ## "Switch the pump relay off"
 
@@ -54,8 +54,9 @@ RGB as on"), since the firmware has no physical feedback on outputs.
 python mqtt_control.py relay off
 ```
 
-Published: `{"device": "RELAY", "state": "off"}` – for relays switching real
-appliances, always verify with `status` before reporting the result.
+Published: `{"device": "RELAY", "state": "off"}`. For relays switching real
+appliances, confirm a matching state report; it still does not prove the
+physical contact or appliance switched.
 
 ## "Is the light on right now?" / "What's the temperature?"
 
@@ -64,8 +65,9 @@ python mqtt_control.py status
 ```
 
 Sends `{"settings":"get"}`, waits for BOTH the settings reply and a state
-report (once the reply reveals the device's `CekejOdeslat`, the wait extends to
-cover one full report cycle, capped at 300 s) and prints one structured JSON
+report (once the reply reveals `CekejOdeslat`, the wait extends to cover the
+firmware's 30-second DB-sync timeout, up to two report cycles and 10 s of
+margin, capped at 300 s) and prints one structured JSON
 object:
 
 ```json
@@ -82,8 +84,8 @@ object:
 ```
 
 If `state` is `null`, the `note` field explains why and what to do (**after a
-fresh boot the first report takes ~2–3 report cycles**, ~60 s at the default
-20 s interval). Summarize for the user, e.g.: "The device reports the RGB LED
+fresh boot the first report is delayed by DB-sync retries**, typically ~60 s
+at the default 20 s interval). Summarize for the user, e.g.: "The device reports the RGB LED
 ON (purple), room temperature 22.5 °C, humidity 45 %, Wi-Fi signal good
 (−55 dBm)."
 
