@@ -41,13 +41,15 @@ owner-only permissions on Linux/macOS). An alternative path can be given with
   connects without MQTT credentials and **without TLS** (plaintext). Only this
   CLI supports credentials; that does not protect the device's connection.
   Never use a public/shared broker; use a private broker on a trusted network.
-- Python 3.9+ and the `paho-mqtt` package (see `scripts/requirements.txt`).
-  The `init` subcommand and `--help` work without it. If importing it fails,
-  ask the user for consent and install with `python -m pip install paho-mqtt`.
-  If pip refuses with an "externally-managed-environment" error (PEP 668,
-  common on Debian/Ubuntu), create a virtual environment in the user's home
-  (e.g. `python3 -m venv ~/.venvs/esp32-mqtt`) and use its `python` for all
-  commands instead.
+- Python 3.11+ and the `paho-mqtt` package (see `scripts/requirements.txt`).
+  The `init`, `check-config` and `--help` commands work without it. If
+  importing it fails, ask the user for consent and install with
+  `python -m pip install paho-mqtt`. If pip refuses with an
+  "externally-managed-environment" error (PEP 668, common on Debian/Ubuntu):
+  create a venv in the user's home and install into it –
+  `python3 -m venv ~/.venvs/esp32-mqtt && ~/.venvs/esp32-mqtt/bin/python -m
+  pip install paho-mqtt` – then use `~/.venvs/esp32-mqtt/bin/python` for all
+  commands (Debian may also need the `python3-venv` system package).
 - An ESP32 board flashed with the ESP32-Mqtt firmware (see below).
 
 ## Setup instructions for the agent
@@ -99,23 +101,27 @@ Worked request→command examples: `examples/commands.md`.
 | Goal | Command |
 |---|---|
 | Create/locate the config file | `python mqtt_control.py init` |
+| Validate the config file | `python mqtt_control.py check-config` (never shows the password) |
 | Relay on/off | `python mqtt_control.py relay on` / `relay off` |
 | White LED on/off | `python mqtt_control.py led LED1 on` (LED1/LED2/LED3) |
 | White LED brightness | `python mqtt_control.py led LED1 on --brightness 180` (0–255) |
 | RGB on with color | `python mqtt_control.py rgb on --color 255 0 128` (each 0–255) |
 | RGB off | `python mqtt_control.py rgb off` |
-| Read device status | `python mqtt_control.py status` (waits up to 35 s; after a device reboot use `--timeout 90`) |
-| Change a setting (validated) | `python mqtt_control.py set CekejOdeslat 60` |
+| Read device status | `python mqtt_control.py status` (see timing below) |
+| Change a setting (validated + read back) | `python mqtt_control.py set CekejOdeslat 60` |
 | Raw JSON command | `python mqtt_control.py raw '{"help":1}'` |
 
 A device only reacts to targets enabled in its `DeviceType` bitmask; others are
-silently ignored. For settings changes always prefer the `set` subcommand – it
-validates the key, value type AND value range against the firmware whitelist
-(ranges derived from the firmware sources). Interval changes (`CekejOdeslat`,
-`CekejMereni`) are stored immediately but the firmware applies them only after
-a device restart. Use `raw` only for the remaining admin/diagnostic payloads
-(`restart`, `reset`, `help`, version reports) listed in
-`references/mqtt-protocol.md`.
+silently ignored. For settings changes always use the `set` subcommand – it
+validates the key, value type AND value range (client-side safety ranges
+derived from the firmware sources; the firmware itself does not enforce
+ranges), and afterwards reads the settings back from the device to confirm the
+stored value (skip with `--no-verify`; keys of disabled features cannot be
+confirmed). Interval changes (`CekejOdeslat`, `CekejMereni`) are stored
+immediately but applied only after a device restart. `raw` refuses
+`{"settings":"set",...}` payloads – use it only for the remaining
+admin/diagnostic payloads (`restart`, `reset`, `help`, version reports) listed
+in `references/mqtt-protocol.md`.
 
 ## Output format (how to respond to the user)
 
@@ -138,11 +144,15 @@ a device restart. Use `raw` only for the remaining admin/diagnostic payloads
   - `note` – set when the result is partial (e.g. settings arrived but no
     state report within the timeout) with advice on what to do;
   - `other_messages` – anything else seen on the topic.
-  It waits until BOTH settings and a state report arrive, up to `--timeout`
-  (default 35 s – fine for a running device, whose reports repeat every 20 s
-  by default). **After a fresh device boot the first state report can take
-  60–80 s** (the firmware waits for an optional DB sync before reporting);
-  use `--timeout 90` then. Summarize for the
+  It waits until BOTH settings and a state report arrive. The settings reply
+  is immediate; once it reveals the device's actual `CekejOdeslat`, the wait
+  extends automatically to cover one full report cycle (cap 300 s), so the
+  default `--timeout 35` is usually fine. From firmware 5.2 (mqttHandler) the
+  device also reports immediately after each MQTT command, so verification
+  after a command is fast; on older firmware it waits for the next periodic
+  cycle. **After a fresh boot the first state report takes ~2–3 report cycles**
+  (~60 s at the default 20 s interval – scales with `CekejOdeslat`) because of
+  the firmware's DB-sync wait. Summarize for the
   user as a short bullet list; mention the `note` if present; do not dump raw
   JSON unless asked.
 - On failure (timeout, connection refused): the script prints which step failed
@@ -158,8 +168,8 @@ a device restart. Use `raw` only for the remaining admin/diagnostic payloads
   confirmation first. `{"reset":"wifi"}` wipes Wi-Fi + broker settings and
   takes the device offline until reconfigured via its captive portal – warn
   the user.
-- Change settings only through the `set` subcommand (whitelisted keys, typed
-  and range-checked values); do not craft `{"settings":"set",...}` payloads
-  via `raw`.
+- Change settings only through the `set` subcommand (supported-key list, typed
+  and range-checked values, read-back confirmation); `raw` refuses
+  `settings:set` payloads by design.
 - The only file this skill writes is its own config file at the documented
   per-user location; do not modify any other system configuration.

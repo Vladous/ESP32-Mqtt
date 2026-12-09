@@ -20,8 +20,11 @@ function Assert($name, [bool]$cond) {
 $zipPath = Join-Path $skillDir 'esp32-mqtt-controller.zip'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::OpenRead($zipPath)
-$names = $zip.Entries.FullName -replace '\\', '/'   # tolerate either separator
+$rawNames = $zip.Entries.FullName
 $zip.Dispose()
+# Separator check runs on RAW names; later checks may use either form.
+Assert 'zip: forward slashes only' (-not ($rawNames | Where-Object { $_ -match '\\' }))
+$names = $rawNames -replace '\\', '/'
 
 Assert 'zip: SKILL.md inside top folder' ($names -contains 'esp32-mqtt-controller/SKILL.md')
 Assert 'zip: LICENSE included'            ($names -contains 'esp32-mqtt-controller/LICENSE')
@@ -57,12 +60,23 @@ Assert 'cli: hour range rejected' ($LASTEXITCODE -eq 1 -and "$out" -match 'out o
 $out = python $script --config $cfg set KalibrT 0 2>&1
 Assert 'cli: zero divisor rejected' ($LASTEXITCODE -eq 1)
 $out = python $script --config $cfg set ClapThreshold 4095 2>&1
-if ($Online) { Assert 'cli: ClapThreshold 4095 accepted' ($LASTEXITCODE -eq 0) }
+Assert 'cli: ClapThreshold 4095 rejected (delta over average)' ($LASTEXITCODE -eq 1)
 $out = python $script --config $cfg set CekejDetectClap 100 2>&1
 Assert 'cli: unused key rejected' ($LASTEXITCODE -eq 1 -and "$out" -match 'Unknown setting')
+# Inner quotes escaped for native-arg passing in Windows PowerShell 5.1.
+$out = python $script --config $cfg raw '{\"settings\":\"set\",\"KalibrT\":0}' 2>&1
+Assert 'cli: raw settings:set refused' ($LASTEXITCODE -eq 1 -and "$out" -match 'Refusing')
+$out = python $script --config $cfg status --timeout nan 2>&1
+Assert 'cli: nan timeout rejected' ($LASTEXITCODE -eq 1 -and "$out" -match 'positive finite')
+@("MQTT_BROKER=test.mosquitto.org", "MQTT_PORT=abc", "DEVICE_TOPIC=$topic") | Set-Content $cfg
+$out = python $script --config $cfg relay on 2>&1
+Assert 'cli: invalid port -> friendly error' ($LASTEXITCODE -eq 1 -and "$out" -match '1-65535' -and "$out" -notmatch 'Traceback')
+@("MQTT_BROKER=test.mosquitto.org", "DEVICE_TOPIC=$topic") | Set-Content $cfg
+$out = python $script --config $cfg check-config 2>&1 | Out-String
+Assert 'cli: check-config passes and hides password' ($LASTEXITCODE -eq 0 -and $out -match 'Config OK' -and $out -notmatch 'secret')
 
 if ($Online) {
-    $out = python $script --config $cfg set CekejOdeslat 60 2>&1 | Out-String
+    $out = python $script --config $cfg set CekejOdeslat 60 --no-verify 2>&1 | Out-String
     Assert 'cli: restart hint printed' ($out -match 'restart')
 
     # Full status scenario against a fake device
@@ -73,6 +87,8 @@ if ($Online) {
     Assert 'status full: state received'    ($null -ne $json.state)
     Assert 'status full: devices decoded'   ("$($json.enabled_devices)" -match 'RGB')
     Assert 'status full: note is null'      ($null -eq $json.note)
+    $out = python $script --config $cfg set NightStartHour 22 2>&1 | Out-String
+    Assert 'cli: set prints verification line' ($out -match 'Verification:')
     Stop-Process -Id $resp.Id -ErrorAction SilentlyContinue
     Start-Sleep 2
 

@@ -83,8 +83,9 @@ Doporuceny format zapisu:
 
 ## mqttHandler (mqttHandler.cpp, mqttHandler.h)
 
-- Aktualni verze: `5.1`
+- Aktualni verze: `5.2`
 - Historie:
+  - `2026-12-09 | 5.2 | Po MQTT prikazu (callbackDevice) se nastavi PoslatOnOff, takze zarizeni odesle stavovou zpravu okamzite misto cekani na dalsi periodicky cyklus. Sjednoceno s chovanim lokalnich vstupu.`
   - `2026-07-21 | 5.1 | Doplneno chytre vyhlazovani RSSI pri telemetrii a stabilizace signalu bez zmeny topicu nebo payloadu.`
   - `2026-07-17 | 5.0 | Pridano rizeni DB sync po restartu (request, retry, timeout, fallback no-data/no-response) a ochrana proti predcasnemu prepisu stavu.`
   - `2026-07-14 | 4.9 | Inicialni zapis podle MODULE_VERSION_MQTT_HANDLER.`

@@ -22,7 +22,7 @@ Vladous/ESP32-Mqtt).
 - An MQTT broker on your network (e.g. Mosquitto). **It must accept anonymous
   connections**: the ESP32 firmware connects without MQTT credentials and
   without TLS. Use a private broker on a trusted network, never a public one.
-- Python 3.9+ with the `paho-mqtt` package (`python -m pip install paho-mqtt`).
+- Python 3.11+ with the `paho-mqtt` package (`python -m pip install paho-mqtt`).
 - A **LOLIN S2 Mini (ESP32-S2)** board flashed with the ESP32-Mqtt firmware;
   other ESP32 boards require editing the pin mapping in `devicePins.cpp`.
 - An AI agent with local shell execution and network access to your broker.

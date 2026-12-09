@@ -42,8 +42,10 @@ python mqtt_control.py status
 ```
 
 First command publishes `{"device": "RGB", "state": "on", "spectrumRGB": [128, 0, 255]}`.
-Then `status` must show the new color in `state.devices` before confirming to
-the user – phrased as the **device-reported state** ("the device reports the
+From firmware 5.2 the device reports its state immediately after the command,
+so `status` confirms quickly (older firmware reports on the next periodic
+cycle). `status` must show the new color in `state.devices` before confirming
+to the user – phrased as the **device-reported state** ("the device reports the
 RGB as on"), since the firmware has no physical feedback on outputs.
 
 ## "Switch the pump relay off"
@@ -61,8 +63,9 @@ appliances, always verify with `status` before reporting the result.
 python mqtt_control.py status
 ```
 
-Sends `{"settings":"get"}`, then waits (default up to 35 s) for BOTH the
-settings reply and a periodic state report, and prints one structured JSON
+Sends `{"settings":"get"}`, waits for BOTH the settings reply and a state
+report (once the reply reveals the device's `CekejOdeslat`, the wait extends to
+cover one full report cycle, capped at 300 s) and prints one structured JSON
 object:
 
 ```json
@@ -78,11 +81,11 @@ object:
 }
 ```
 
-If `state` is `null`, the `note` field explains why and what to do (state
-reports repeat every `CekejOdeslat` seconds, default 20; **after a fresh boot
-the first report can take 60–80 s** – use `--timeout 90` then). Summarize for
-the user, e.g.: "The device reports the RGB LED ON (purple), room temperature
-22.5 °C, humidity 45 %, Wi-Fi signal good (−55 dBm)."
+If `state` is `null`, the `note` field explains why and what to do (**after a
+fresh boot the first report takes ~2–3 report cycles**, ~60 s at the default
+20 s interval). Summarize for the user, e.g.: "The device reports the RGB LED
+ON (purple), room temperature 22.5 °C, humidity 45 %, Wi-Fi signal good
+(−55 dBm)."
 
 ## "What settings does my device support?"
 
@@ -98,11 +101,13 @@ python mqtt_control.py set CekejOdeslat 60
 ```
 
 Published: `{"settings": "set", "CekejOdeslat": 60.0}` – the `set` subcommand
-validates the key against the firmware whitelist, converts the value type and
-enforces ranges derived from the firmware sources (here 1–86400 s).
-Out-of-range values like `set NightStartHour 999` are rejected locally. The CLI
-also reminds you that the firmware applies interval changes only after a device
-restart.
+validates the key against its supported-key list, converts the value type and
+enforces client-side safety ranges derived from the firmware sources (here
+1–86400 s; the firmware itself does not validate). Out-of-range values like
+`set NightStartHour 999` are rejected locally. After publishing, the CLI reads
+the settings back from the device and prints a verification line
+(`confirmed` / `NOT confirmed`), and reminds you that interval changes apply
+only after a device restart.
 
 ## Controlling a second device without editing the config
 

@@ -56,10 +56,19 @@ if ($leaks) {
 Get-ChildItem (Join-Path $pkgRoot 'scripts') -File | Where-Object Length -gt 20KB |
     ForEach-Object { Write-Warning "$($_.Name) is over 20 KB ($([int]($_.Length/1KB)) KB)" }
 
-# Zip via .NET so entry names always use forward slashes per the zip spec
-# (Windows PowerShell 5.1's Compress-Archive would write backslashes).
+# Zip built entry-by-entry so names ALWAYS use forward slashes per the zip
+# spec - .NET Framework's CreateFromDirectory (Windows PowerShell 5.1) and
+# Compress-Archive both emit backslashes.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::CreateFromDirectory($staging, $zipPath)
+$archive = [IO.Compression.ZipFile]::Open($zipPath, 'Create')
+try {
+    Get-ChildItem $staging -Recurse -File | ForEach-Object {
+        $rel = $_.FullName.Substring($staging.Length + 1) -replace '\\', '/'
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $_.FullName, $rel) | Out-Null
+    }
+} finally {
+    $archive.Dispose()
+}
 Remove-Item $staging -Recurse -Force
 
 $size = (Get-Item $zipPath).Length / 1KB

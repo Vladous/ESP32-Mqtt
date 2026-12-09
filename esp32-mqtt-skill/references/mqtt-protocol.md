@@ -64,7 +64,10 @@ the `{"help":1}` reply lists exactly which keys the device supports.
 
 ## State reports (published by the device to `<DEVICE_TOPIC>`)
 
-Published periodically (every `CekejOdeslat` seconds) and after each state change:
+Published periodically (every `CekejOdeslat` seconds, default 20), after each
+local input change (button, clap, wave) and – from firmware 5.2 (mqttHandler)
+– also immediately after each MQTT command. On older firmware MQTT-triggered
+changes appear only in the next periodic report. Example:
 
 ```json
 {
@@ -87,16 +90,15 @@ current sensor enabled. Only devices enabled in `DeviceType` appear in `devices`
 
 ## Boot behaviour: DB sync
 
-The DB-sync wait starts with the device's **first report cycle** (~`CekejOdeslat`
-seconds after boot, default 20 s), when it publishes a request to
-`<DEVICE_TOPIC>/db-sync` asking an optional external database service to restore
-its last state. Periodic state reports are held until the sync finishes. If
-nothing answers, it gives up ~30 s after the first request (or after 6 attempts)
-and falls back to local defaults; the first state report then goes out on the
-following cycle. **With default settings the first state report after boot
-therefore arrives roughly 60–80 s after power-on** – this is normal when no DB
-service exists. Publishing `{"dbSyncDone":1}` to `<DEVICE_TOPIC>` ends the wait
-immediately.
+On connecting to the broker the device publishes a request to
+`<DEVICE_TOPIC>/db-sync` asking an optional external database service to
+restore its last state, and holds state reports until the sync resolves.
+Retries and the ~30 s timeout are evaluated inside the periodic report cycle
+(`CekejOdeslat`), so if nothing answers, the first state report goes out after
+roughly 2–3 cycles – **~60 s after power-on with the default 20 s interval,
+proportionally longer with larger intervals**. This is normal when no DB
+service exists. Publishing `{"dbSyncDone":1}` to `<DEVICE_TOPIC>` ends the
+wait immediately.
 
 ## Connection facts
 

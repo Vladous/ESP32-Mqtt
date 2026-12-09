@@ -1,33 +1,23 @@
 #!/usr/bin/env python3
 """CLI for controlling ESP32-Mqtt devices over MQTT.
 
-Self-contained: needs only Python 3.9+ and the 'paho-mqtt' package
-(install with: python -m pip install paho-mqtt).
+Self-contained: needs Python 3.11+ and 'paho-mqtt'
+(python -m pip install paho-mqtt); init/check-config/--help work without it.
 
-Configuration lives in a persistent per-user file (this script may be executed
-from a temporary location, so nothing is stored next to it):
-  - Windows:     %APPDATA%\\esp32-mqtt\\.env
-  - Linux/macOS: $XDG_CONFIG_HOME/esp32-mqtt/.env (default ~/.config/esp32-mqtt/.env)
-Run 'init' to create the file, then edit it in a text editor. Never pass the
-password as a command-line argument. Environment variables (MQTT_BROKER,
+Config lives in a persistent per-user file (the script itself may run from a
+temp location): %APPDATA%\\esp32-mqtt\\.env on Windows, else
+$XDG_CONFIG_HOME/esp32-mqtt/.env (default ~/.config/esp32-mqtt/.env).
+'init' creates it with owner-only permissions; edit it in a text editor, never
+pass the password as a command-line argument. Env vars (MQTT_BROKER,
 MQTT_PORT, MQTT_USER, MQTT_PASS, DEVICE_TOPIC) override the file; --config
 points to an alternative file. Credentials are never printed.
 
-Network access: this script connects ONLY to the MQTT broker the user
-configured. It contacts no other endpoints and downloads nothing at runtime.
+Network access: ONLY the user-configured MQTT broker; nothing else, nothing
+downloaded at runtime. The CLI supports broker auth (MQTT_USER/MQTT_PASS), but
+the ESP32-Mqtt firmware connects anonymously and without TLS - use a private
+broker on a trusted network only.
 
-Note: the CLI supports broker authentication (MQTT_USER/MQTT_PASS), but the
-ESP32-Mqtt firmware itself connects anonymously and without TLS - use a
-private broker on a trusted network only.
-
-Examples:
-    python mqtt_control.py init
-    python mqtt_control.py relay on
-    python mqtt_control.py led LED1 on --brightness 180
-    python mqtt_control.py rgb on --color 255 0 128
-    python mqtt_control.py status
-    python mqtt_control.py set CekejOdeslat 60
-    python mqtt_control.py raw '{"help":1}'
+Subcommands: init, check-config, led, rgb, relay, status, set, raw.
 """
 
 import argparse
@@ -37,15 +27,14 @@ import sys
 import time
 from pathlib import Path
 
-# Template written by 'init'. Embedded here because this script must be
-# self-contained (it cannot read other files of the skill package).
+# Template written by 'init' (embedded: the script cannot read package files).
 CONFIG_TEMPLATE = """\
-# ESP32-Mqtt controller configuration
-# MQTT broker connection (used by the CLI; the ESP32 firmware has its own
-# broker setting entered in its captive portal and connects anonymously).
+# ESP32-Mqtt controller configuration (CLI side).
+# The ESP32 firmware has its own broker setting (captive portal) and connects
+# anonymously - MQTT_USER/MQTT_PASS below are only for this CLI, leave empty
+# if the broker allows anonymous access.
 MQTT_BROKER=192.168.1.10
 MQTT_PORT=1883
-# Leave empty if the broker allows anonymous access for this CLI too
 MQTT_USER=
 MQTT_PASS=
 # Device command topic = DeskName value from the firmware's config.h
@@ -61,25 +50,20 @@ DEVICE_BITS = [
     (0x10, "RELAY"),
 ]
 
-# Whitelist of settings:set keys the firmware accepts: type and value range.
-# Ranges derived from the firmware sources:
-#  - ClapThreshold is an offset over a running average of a 12-bit ADC reading
-#    (analogReadResolution(12) -> 0-4095).
-#  - KalibrT/KalibrV are DIVISORS of the raw DHT readings - they must be
-#    positive (zero would divide by zero).
-#  - DistanceSet: the HC-SR04 pulseIn timeout of 15 ms caps measurable distance
-#    at ~255 cm and detection requires a value above 1; in inch mode the
-#    physical maximum is ~100.
-#  - CekejOdeslat/CekejMereni feed Ticker timers attached once at boot, so the
-#    firmware applies a change only after a device restart.
-# Note: CekejDetectClap is stored by the firmware but currently unused by the
-# clap-detection logic (it uses a fixed 500 ms window), so it is not offered.
+# settings:set keys with CLIENT-SIDE safety ranges derived from the firmware
+# sources (the firmware stores values WITHOUT validation): ClapThreshold is a
+# delta over a 12-bit ADC running average (4095 could never trigger, so max
+# 4094); KalibrT/KalibrV divide raw DHT readings (must be positive);
+# DistanceSet is capped by the HC-SR04 15 ms pulse timeout (~255 cm; in inch
+# mode values above ~100 are unreachable - the CLI warns); CekejOdeslat and
+# CekejMereni feed boot-attached Ticker timers, applied after restart only.
+# CekejDetectClap is stored but unused by the firmware (fixed 500 ms window).
 SETTINGS_KEYS = {
     "CekejOdeslat": (float, 1, 86400),      # state-report interval (s), needs restart
     "CekejMereni": (float, 0.5, 3600),      # sensor-measure interval (s), needs restart
     "KalibrT": (float, 0.01, 100),          # temperature calibration divisor
     "KalibrV": (float, 0.01, 100),          # humidity calibration divisor
-    "ClapThreshold": (int, 1, 4095),        # clap detection level (12-bit ADC)
+    "ClapThreshold": (int, 1, 4094),        # clap detection delta over average
     "DistanceSet": (int, 2, 250),           # wave-sensor trigger distance
     "NightStartHour": (int, 0, 23),
     "NightStartMin": (int, 0, 59),
@@ -91,7 +75,7 @@ SETTINGS_KEYS = {
     "DistanceUnit": (("cm", "inch"), None, None),
 }
 
-# Keys the firmware only applies after a reboot (Ticker timers attach at boot).
+# Keys the firmware applies only after a reboot (Ticker timers).
 RESTART_KEYS = ("CekejOdeslat", "CekejMereni")
 
 
@@ -104,7 +88,7 @@ def default_config_path():
 
 
 def read_env_file(path):
-    """Parse a simple KEY=VALUE file (comments and blank lines ignored)."""
+    """Parse a simple KEY=VALUE file (comments/blank lines ignored)."""
     values = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
@@ -118,38 +102,82 @@ def read_env_file(path):
 def init_config(path):
     if path.is_file():
         print(f"Config file already exists: {path}")
-        print("Edit it in a text editor to change broker or device settings.")
+        print("Edit it in a text editor to change settings.")
+        _fix_perms(path)
         return
-    # Restrict permissions so other local users cannot read MQTT_PASS
-    # (chmod is a no-op concept on Windows, where profile ACLs apply).
+    # Restrict permissions so other local users cannot read MQTT_PASS. Only a
+    # directory this script just created is chmod-ed - never a pre-existing
+    # parent given via --config (e.g. /tmp).
+    created_dir = not path.parent.exists()
     path.parent.mkdir(parents=True, exist_ok=True)
-    if os.name != "nt":
+    if created_dir and os.name != "nt":
         os.chmod(path.parent, 0o700)
-    path.write_text(CONFIG_TEMPLATE, encoding="utf-8")
-    if os.name != "nt":
-        os.chmod(path, 0o600)
+    # Create atomically with owner-only permissions (no 644 window).
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(CONFIG_TEMPLATE)
     print(f"Created config file: {path}")
-    print("Open it in a text editor and fill in your MQTT broker address, port,")
-    print("optional credentials and the device topic (DeskName from config.h).")
+    print("Edit it with your broker address, port, optional credentials and the "
+          "device topic (DeskName from config.h).")
+
+
+def _fix_perms(path):
+    """Tighten permissions of an existing config file (POSIX only)."""
+    if os.name == "nt":
+        return
+    if path.stat().st_mode & 0o077:
+        os.chmod(path, 0o600)
+        print(f"Tightened permissions of {path} to 600.")
+    if path.parent == default_config_path().parent and path.parent.stat().st_mode & 0o077:
+        os.chmod(path.parent, 0o700)
+
+
+def check_config(path):
+    """Validate the config file (never prints the password)."""
+    print(f"Config file: {path}")
+    if not path.is_file():
+        sys.exit("Missing. Run 'init' to create it.")
+    _fix_perms(path)
+    values = read_env_file(path)
+    problems = 0
+    for key in ("MQTT_BROKER", "MQTT_PORT", "MQTT_USER", "MQTT_PASS", "DEVICE_TOPIC"):
+        val = values.get(key, "")
+        shown = ("(set)" if val else "(empty)") if key == "MQTT_PASS" else (val or "(empty)")
+        print(f"  {key} = {shown}")
+    if not values.get("MQTT_BROKER"):
+        print("  PROBLEM: MQTT_BROKER is required."); problems += 1
+    port = values.get("MQTT_PORT", "1883")
+    if not (port.isdigit() and 1 <= int(port) <= 65535):
+        print(f"  PROBLEM: MQTT_PORT '{port}' is not 1-65535."); problems += 1
+    if not values.get("DEVICE_TOPIC"):
+        print("  PROBLEM: DEVICE_TOPIC is empty (or pass --topic)."); problems += 1
+    if problems:
+        sys.exit(1)
+    print("Config OK.")
 
 
 def load_config(config_arg):
     path = Path(config_arg) if config_arg else default_config_path()
     file_values = read_env_file(path) if path.is_file() else {}
 
+    # Env vars take precedence over the config file.
     def get(key, default=""):
-        # Environment variables take precedence over the config file.
         return os.environ.get(key) or file_values.get(key) or default
 
     broker = get("MQTT_BROKER")
     if not broker:
-        sys.exit(
-            f"MQTT_BROKER is not configured. Run '{Path(sys.argv[0]).name} init' "
-            f"to create {path}, then edit it with your broker address."
-        )
+        sys.exit(f"MQTT_BROKER is not configured. Run 'init' to create {path}, "
+                 "then edit it with your broker address.")
+    port_raw = get("MQTT_PORT", "1883")
+    try:
+        port = int(port_raw)
+    except ValueError:
+        port = -1
+    if not 1 <= port <= 65535:
+        sys.exit(f"Invalid MQTT_PORT '{port_raw}' - must be a number 1-65535.")
     return {
         "broker": broker,
-        "port": int(get("MQTT_PORT", "1883")),
+        "port": port,
         "user": get("MQTT_USER") or None,
         "password": get("MQTT_PASS") or None,
         "topic": get("DEVICE_TOPIC"),
@@ -159,9 +187,9 @@ def load_config(config_arg):
 
 def make_client(cfg):
     try:
-        import paho.mqtt.client as mqtt  # imported lazily: 'init'/--help work without it
+        import paho.mqtt.client as mqtt  # lazy: init/--help work without it
     except ImportError:
-        sys.exit("Missing dependency. Install it with: python -m pip install paho-mqtt")
+        sys.exit("Missing dependency: python -m pip install paho-mqtt")
     try:  # paho-mqtt >= 2.0
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     except AttributeError:  # paho-mqtt 1.x
@@ -171,11 +199,9 @@ def make_client(cfg):
     try:
         client.connect(cfg["broker"], cfg["port"], keepalive=30)
     except OSError as exc:
-        sys.exit(
-            f"Cannot connect to MQTT broker {cfg['broker']}:{cfg['port']}: {exc}\n"
-            f"Check MQTT_BROKER/MQTT_PORT in {cfg['config_path']} and that the "
-            "broker is running."
-        )
+        sys.exit(f"Cannot connect to MQTT broker {cfg['broker']}:{cfg['port']}: "
+                 f"{exc}\nCheck MQTT_BROKER/MQTT_PORT in {cfg['config_path']} "
+                 "and that the broker is running.")
     return client
 
 
@@ -187,19 +213,17 @@ def publish(cfg, payload):
     client.loop_stop()
     client.disconnect()
     if not info.is_published():
-        sys.exit(
-            "Publish failed (broker did not confirm delivery). If the broker "
-            "requires authentication, set MQTT_USER/MQTT_PASS in the config file."
-        )
+        sys.exit("Publish failed (no broker confirmation). If the broker needs "
+                 "auth, set MQTT_USER/MQTT_PASS in the config file.")
     print(f"Command sent to topic '{cfg['topic']}': {json.dumps(payload)}")
     print(
-        "Note: the broker confirmed delivery (QoS 1); this does NOT confirm the "
-        "device received or executed it. Run 'status' to verify the actual state."
+        "Broker confirmed delivery (QoS 1) - this does NOT prove the device "
+        "executed it; verify with 'status'."
     )
 
 
 def decode_device_list(bitmask):
-    """Translate the firmware's DeviceType bitmask into device names."""
+    """Translate the DeviceType bitmask into device names."""
     try:
         mask = int(bitmask)
     except (TypeError, ValueError):
@@ -212,33 +236,33 @@ def classify_message(doc):
     if not isinstance(doc, dict):
         return "other"
     if doc.get("settings") in ("get", "set"):
-        return "request"            # our own (or another controller's) request
+        return "request"   # our own (or another controller's) request
     if "deviceList" in doc or "ip" in doc or "Verze" in doc:
-        return "settings"           # reply to {"settings":"get"}
+        return "settings"  # reply to {"settings":"get"}
     if "devices" in doc or "signal" in doc:
-        return "state"              # periodic state report
+        return "state"
     if "device" in doc and "state" in doc:
-        return "command"            # a control command from another controller
+        return "command"   # control command from another controller
     return "other"
 
 
 def status(cfg, timeout):
-    """Request settings, wait for BOTH the settings reply and a periodic state
-    report (or until timeout) and print one structured JSON object.
+    """Request settings, wait for BOTH the settings reply and a state report
+    (or until timeout) and print one structured JSON object.
 
-    The settings reply is immediate; state reports repeat every CekejOdeslat
-    seconds (default 20), so the default timeout of 35 s suits a device that is
-    already running. After a fresh boot the firmware first waits for an
-    optional DB sync (started by its first report cycle, timing out after
-    ~30 s), so the first state report can take roughly 60-80 s - use
-    --timeout 90 right after a device restart.
+    The settings reply is immediate. State reports repeat every CekejOdeslat
+    seconds and, from firmware 5.2, also follow each MQTT command. After a
+    fresh boot the first report takes ~2-3 cycles (DB-sync wait; ~60 s at the
+    default 20 s interval, longer intervals scale accordingly). Once the reply
+    reveals the device's actual CekejOdeslat, the wait extends automatically
+    to cover one full cycle (capped at 300 s).
     """
     result = {
         "settings": None,         # reply to {"settings":"get"}
-        "enabled_devices": None,  # decoded from settings.deviceList
+        "enabled_devices": None,  # from settings.deviceList
         "state": None,            # periodic state report
-        "other_messages": [],     # anything else seen on the topic
-        "note": None,             # filled in when the result is partial
+        "other_messages": [],     # anything else on the topic
+        "note": None,             # set when the result is partial
     }
 
     def on_message(_client, _userdata, msg, *_args):
@@ -264,11 +288,21 @@ def status(cfg, timeout):
     client.loop_start()
     client.publish(cfg["topic"], json.dumps({"settings": "get"}), qos=1)
 
-    deadline = time.monotonic() + timeout
+    start = time.monotonic()
+    deadline = start + timeout
+    extended = False
     while time.monotonic() < deadline:
-        # Finish early only once BOTH kinds of data have arrived.
         if result["settings"] is not None and result["state"] is not None:
             break
+        if result["settings"] is not None and not extended:
+            # Extend the wait to cover one full report cycle of THIS device.
+            extended = True
+            try:
+                cycle = float(result["settings"].get("CekejOdeslat") or 0)
+            except (TypeError, ValueError):
+                cycle = 0
+            if cycle > 0:
+                deadline = max(deadline, min(time.monotonic() + cycle + 10, start + 300))
         time.sleep(0.1)
 
     client.loop_stop()
@@ -276,30 +310,30 @@ def status(cfg, timeout):
 
     if result["settings"] is None and result["state"] is None:
         sys.exit(
-            f"No reply from device on topic '{cfg['topic']}' within {timeout}s.\n"
-            "Check that: the device is powered and on Wi-Fi, DEVICE_TOPIC matches "
-            "DeskName in the firmware, and both device and this machine use the "
-            "same broker."
+            f"No reply from device on topic '{cfg['topic']}' within {timeout}s. "
+            "Check: device powered and on Wi-Fi, DEVICE_TOPIC matches DeskName, "
+            "device and this machine on the same broker."
         )
     if result["state"] is None:
+        cycle = (result["settings"] or {}).get("CekejOdeslat", "CekejOdeslat")
         result["note"] = (
-            f"Settings were received but no periodic state report arrived within "
-            f"{timeout}s. State reports repeat every CekejOdeslat seconds "
-            "(default 20); after a fresh device boot the first report can take "
-            "60-80 s because of the firmware's DB-sync wait - re-run with "
-            "--timeout 90 in that case."
+            f"Settings received but no state report in the wait window. This "
+            f"device reports every {cycle} s; after a fresh boot the first "
+            "report takes ~2-3 cycles (DB-sync wait). Re-run status later or "
+            "with a longer --timeout."
         )
     elif result["settings"] is None:
         result["note"] = (
-            f"A state report was received but the settings reply did not arrive "
-            f"within {timeout}s; device configuration is unknown."
+            f"State report received but no settings reply within {timeout}s; "
+            "device configuration is unknown."
         )
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 def coerce_setting(key, value):
-    """Validate a settings:set key against the firmware whitelist, convert the
-    string value to the proper JSON type and enforce the sanity range."""
+    """Validate key against the CLI's supported-key list, convert the value
+    type and enforce the client-side safety range (the firmware does not
+    enforce ranges itself)."""
     if key not in SETTINGS_KEYS:
         valid = ", ".join(sorted(SETTINGS_KEYS))
         sys.exit(f"Unknown setting '{key}'. Supported keys: {valid}")
@@ -326,6 +360,41 @@ def coerce_setting(key, value):
     return number
 
 
+def verify_setting(cfg, key, expected):
+    """Read settings back after 'set' (the firmware sends no confirmation and
+    its reply only includes keys of enabled features)."""
+    reply = {}
+
+    def on_message(_client, _userdata, msg, *_args):
+        try:
+            doc = json.loads(msg.payload)
+        except json.JSONDecodeError:
+            return
+        if classify_message(doc) == "settings":
+            reply.update(doc)
+
+    client = make_client(cfg)
+    client.on_message = on_message
+    client.subscribe(cfg["topic"], qos=1)
+    client.loop_start()
+    client.publish(cfg["topic"], json.dumps({"settings": "get"}), qos=1)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and not reply:
+        time.sleep(0.1)
+    client.loop_stop()
+    client.disconnect()
+
+    if not reply:
+        print("Verification: no settings reply in 10 s - NOT confirmed.")
+    elif key not in reply:
+        print(f"Verification: reply lacks {key} (feature disabled?) - NOT confirmed.")
+    elif reply[key] == expected or str(reply[key]) == str(expected):
+        print(f"Verification: device now reports {key} = {reply[key]} - confirmed.")
+    else:
+        print(f"Verification: device reports {key} = {reply[key]}, "
+              f"expected {expected} - NOT confirmed.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--topic", help="Override DEVICE_TOPIC from the config file")
@@ -333,6 +402,7 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("init", help="Create the per-user config file")
+    sub.add_parser("check-config", help="Validate the config file")
 
     p_led = sub.add_parser("led", help="Control a white LED")
     p_led.add_argument("target", choices=["LED1", "LED2", "LED3"])
@@ -346,14 +416,14 @@ def main():
     p_relay = sub.add_parser("relay", help="Control the relay")
     p_relay.add_argument("state", choices=["on", "off"])
 
-    p_status = sub.add_parser(
-        "status", help="Request device settings and state; prints structured JSON"
-    )
+    p_status = sub.add_parser("status", help="Read device settings and state (JSON)")
     p_status.add_argument("--timeout", type=float, default=35.0)
 
     p_set = sub.add_parser("set", help="Change a device setting (validated)")
     p_set.add_argument("key", help="e.g. CekejOdeslat, TempUnit, NightStartHour")
     p_set.add_argument("value")
+    p_set.add_argument("--no-verify", action="store_true",
+                       help="Skip reading the setting back")
 
     p_raw = sub.add_parser("raw", help="Publish a raw JSON payload")
     p_raw.add_argument("json", help='e.g. \'{"help":1}\'')
@@ -362,6 +432,9 @@ def main():
 
     if args.command == "init":
         init_config(Path(args.config) if args.config else default_config_path())
+        return
+    if args.command == "check-config":
+        check_config(Path(args.config) if args.config else default_config_path())
         return
 
     cfg = load_config(args.config)
@@ -390,20 +463,28 @@ def main():
     elif args.command == "relay":
         publish(cfg, {"device": "RELAY", "state": args.state})
     elif args.command == "status":
+        if not (args.timeout > 0 and args.timeout < float("inf")):  # rejects nan too
+            sys.exit("--timeout must be a positive finite number of seconds.")
         status(cfg, args.timeout)
     elif args.command == "set":
         value = coerce_setting(args.key, args.value)
+        if args.key == "DistanceSet" and value > 100:
+            print("Warning: in 'inch' mode values above ~100 exceed the "
+                  "sensor's range (~255 cm).")
         publish(cfg, {"settings": "set", args.key: value})
         if args.key in RESTART_KEYS:
-            print(
-                f"Note: the firmware applies {args.key} only after a device "
-                "restart (its timers are attached at boot)."
-            )
+            print(f"Note: the firmware applies {args.key} only after a device restart.")
+        if not args.no_verify:
+            verify_setting(cfg, args.key, value)
     elif args.command == "raw":
         try:
             payload = json.loads(args.json)
         except json.JSONDecodeError as exc:
             sys.exit(f"Invalid JSON payload: {exc}")
+        # 'raw' must not bypass the validated 'set' path (the firmware itself
+        # stores settings without range checks).
+        if isinstance(payload, dict) and payload.get("settings") == "set":
+            sys.exit("Refusing raw settings:set - use the validated 'set' subcommand.")
         publish(cfg, payload)
 
 

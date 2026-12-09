@@ -11,6 +11,7 @@
 
 // Globální proměnné (pokud jsou potřeba)
 extern Preferences preferences;
+extern bool PoslatOnOff;  // příznak okamžitého odeslání stavu (lightControl.cpp)
 
 static bool awaitingDbStateRestore = true;
 static unsigned long dbSyncStartedAt = 0;
@@ -324,6 +325,9 @@ void callbackDevice(JsonDocument& doc) {
   }
   // Aktualizujeme stav zařízení
   aktivaceZarizeni();
+  // Vyžádáme okamžité odeslání stavu, aby šel MQTT příkaz hned ověřit
+  // (stejně jako u lokálních vstupů ve zpracujZmenuStavu)
+  PoslatOnOff = true;
 }
 
 void Poslat() {

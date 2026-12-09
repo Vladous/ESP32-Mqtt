@@ -68,7 +68,7 @@ troubleshooting steps and worked examples - no guessing, no malformed
 payloads, no accidental misconfiguration.
 
 **Requirements:** your own MQTT broker (e.g. Mosquitto) on a private, trusted
-network; it must accept anonymous device connections. Python 3.9+ with the
+network; it must accept anonymous device connections. Python 3.11+ with the
 paho-mqtt package. A LOLIN S2 Mini (ESP32-S2) board flashed with the
 ESP32-Mqtt firmware, which you download from its public repository (MIT).
 
@@ -99,9 +99,10 @@ Agent:
    Output (shortened): {"enabled_devices": ["RGB"], "state": {"devices":
    [{"device": "RGB", "state": "on", "spectrumRGB": [128, 0, 255]}],
    "signal": -55}}
-3. Replies: "Sent and verified - the device now reports the RGB strip ON with
-   color 128/0/255 (purple). Wi-Fi signal is good (-55 dBm). Note this is the
-   state the device reports; the hardware has no physical light sensor."
+3. Replies: "The command was sent, and the device subsequently reported the
+   requested state - RGB strip ON with color 128/0/255 (purple). Wi-Fi signal
+   is good (-55 dBm). Note this is the state the device reports; the hardware
+   has no physical light sensor."
 
 You: "What's the temperature in the workshop?"
 
@@ -114,7 +115,7 @@ the DHT sensor on your ESP32."
 ```
 Transport: MQTT 3.1.1 (PubSubClient), JSON payloads up to ~950 B, QoS 1.
 Device topic = configurable device name; state reports published periodically.
-CLI: single-file Python 3.9+ script, dependency paho-mqtt (1.x/2.x);
+CLI: single-file Python 3.11+ script, dependency paho-mqtt (1.x/2.x);
 config in %APPDATA%\esp32-mqtt\.env or ~/.config/esp32-mqtt/.env, created by
 an init command; env-var overrides; --config for custom paths.
 Firmware: ESP32 Arduino core + ArduinoJson, PubSubClient, WiFiManager, DHTesp;
@@ -127,7 +128,7 @@ and OTA. Source public under MIT.
 ```
 Requires an AI agent with local shell execution and network access to your
 MQTT broker (cloud-hosted agents without access to your LAN will not work).
-Python 3.9+. Device: LOLIN S2 Mini (ESP32-S2); other boards need a pin-map
+Python 3.11+. Device: LOLIN S2 Mini (ESP32-S2); other boards need a pin-map
 edit.
 ```
 
