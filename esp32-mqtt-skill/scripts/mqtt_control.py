@@ -1,18 +1,27 @@
 #!/usr/bin/env python3
 """CLI for controlling ESP32-Mqtt devices over MQTT.
 
-Connection settings are read from a .env file (or environment variables):
-MQTT_BROKER, MQTT_PORT, MQTT_USER, MQTT_PASS, DEVICE_TOPIC.
-Credentials are never printed.
+Self-contained: needs only Python 3.9+ and the 'paho-mqtt' package
+(install with: python -m pip install paho-mqtt).
 
-Network access: this script connects ONLY to the MQTT broker the user configured
-in .env. It contacts no other endpoints and downloads nothing at runtime.
+Configuration lives in a persistent per-user file (this script may be executed
+from a temporary location, so nothing is stored next to it):
+  - Windows:     %APPDATA%\\esp32-mqtt\\.env
+  - Linux/macOS: $XDG_CONFIG_HOME/esp32-mqtt/.env (default ~/.config/esp32-mqtt/.env)
+Run 'init' to create the file, then edit it in a text editor. Never pass the
+password as a command-line argument. Environment variables (MQTT_BROKER,
+MQTT_PORT, MQTT_USER, MQTT_PASS, DEVICE_TOPIC) override the file; --config
+points to an alternative file. Credentials are never printed.
+
+Network access: this script connects ONLY to the MQTT broker the user
+configured. It contacts no other endpoints and downloads nothing at runtime.
 
 Note: the CLI supports broker authentication (MQTT_USER/MQTT_PASS), but the
-ESP32-Mqtt firmware itself connects anonymously - the broker must accept
-anonymous connections from the device.
+ESP32-Mqtt firmware itself connects anonymously and without TLS - use a
+private broker on a trusted network only.
 
 Examples:
+    python mqtt_control.py init
     python mqtt_control.py relay on
     python mqtt_control.py led LED1 on --brightness 180
     python mqtt_control.py rgb on --color 255 0 128
@@ -31,12 +40,22 @@ from pathlib import Path
 try:
     import paho.mqtt.client as mqtt
 except ImportError:
-    sys.exit("Missing dependency: pip install -r requirements.txt")
+    sys.exit("Missing dependency. Install it with: python -m pip install paho-mqtt")
 
-try:
-    from dotenv import load_dotenv
-except ImportError:
-    load_dotenv = None
+# Template written by 'init'. Embedded here because this script must be
+# self-contained (it cannot read other files of the skill package).
+CONFIG_TEMPLATE = """\
+# ESP32-Mqtt controller configuration
+# MQTT broker connection (used by the CLI; the ESP32 firmware has its own
+# broker setting entered in its captive portal and connects anonymously).
+MQTT_BROKER=192.168.1.10
+MQTT_PORT=1883
+# Leave empty if the broker allows anonymous access for this CLI too
+MQTT_USER=
+MQTT_PASS=
+# Device command topic = DeskName value from the firmware's config.h
+DEVICE_TOPIC=Svetlo_05
+"""
 
 # DeviceType bitmask used by the firmware (config.h)
 DEVICE_BITS = [
@@ -47,51 +66,83 @@ DEVICE_BITS = [
     (0x10, "RELAY"),
 ]
 
-# Whitelist of settings:set keys the firmware accepts, with their types.
-# Keys tied to a sensor are only honoured when that sensor is enabled in config.h.
+# Whitelist of settings:set keys the firmware accepts: type and value range.
+# Ranges are conservative sanity bounds (the firmware stores values without
+# validation): hours/minutes follow the clock, intervals must be positive,
+# ClapThreshold is an ADC-level threshold, DistanceSet matches the HC-SR04
+# usable range (~400 cm). Calibration constants are unbounded floats.
 SETTINGS_KEYS = {
-    "CekejOdeslat": float,       # state-report interval (s)
-    "CekejMereni": float,        # sensor-measure interval (s)
-    "KalibrT": float,            # temperature calibration
-    "KalibrV": float,            # humidity calibration
-    "ClapThreshold": int,        # clap detection level
-    "CekejDetectClap": int,      # clap detection delay (ms)
-    "DistanceSet": int,          # wave-sensor trigger distance
-    "NightStartHour": int,
-    "NightStartMin": int,
-    "NightEndHour": int,
-    "NightEndMin": int,
-    "NightKontrolLed": bool,
-    "NightKontrolLedEnable": bool,
-    "TempUnit": ("C", "F"),      # restricted string values
-    "DistanceUnit": ("cm", "inch"),
+    "CekejOdeslat": (float, 1, 86400),      # state-report interval (s)
+    "CekejMereni": (float, 0.5, 3600),      # sensor-measure interval (s)
+    "KalibrT": (float, None, None),         # temperature calibration
+    "KalibrV": (float, None, None),         # humidity calibration
+    "ClapThreshold": (int, 1, 1023),        # clap detection level
+    "CekejDetectClap": (int, 10, 10000),    # clap detection delay (ms)
+    "DistanceSet": (int, 1, 400),           # wave-sensor trigger distance
+    "NightStartHour": (int, 0, 23),
+    "NightStartMin": (int, 0, 59),
+    "NightEndHour": (int, 0, 23),
+    "NightEndMin": (int, 0, 59),
+    "NightKontrolLed": (bool, None, None),
+    "NightKontrolLedEnable": (bool, None, None),
+    "TempUnit": (("C", "F"), None, None),
+    "DistanceUnit": (("cm", "inch"), None, None),
 }
 
 
-def load_config():
-    if load_dotenv is not None:
-        # Search for .env next to this script, in its parent (skill root) and in CWD.
-        for candidate in (
-            Path(__file__).resolve().parent / ".env",
-            Path(__file__).resolve().parent.parent / ".env",
-            Path.cwd() / ".env",
-        ):
-            if candidate.is_file():
-                load_dotenv(candidate)
-                break
+def default_config_path():
+    if os.name == "nt":
+        base = Path(os.getenv("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+    else:
+        base = Path(os.getenv("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+    return base / "esp32-mqtt" / ".env"
 
-    broker = os.getenv("MQTT_BROKER")
+
+def read_env_file(path):
+    """Parse a simple KEY=VALUE file (comments and blank lines ignored)."""
+    values = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        values[key.strip()] = value.strip().strip('"').strip("'")
+    return values
+
+
+def init_config(path):
+    if path.is_file():
+        print(f"Config file already exists: {path}")
+        print("Edit it in a text editor to change broker or device settings.")
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(CONFIG_TEMPLATE, encoding="utf-8")
+    print(f"Created config file: {path}")
+    print("Open it in a text editor and fill in your MQTT broker address, port,")
+    print("optional credentials and the device topic (DeskName from config.h).")
+
+
+def load_config(config_arg):
+    path = Path(config_arg) if config_arg else default_config_path()
+    file_values = read_env_file(path) if path.is_file() else {}
+
+    def get(key, default=""):
+        # Environment variables take precedence over the config file.
+        return os.environ.get(key) or file_values.get(key) or default
+
+    broker = get("MQTT_BROKER")
     if not broker:
         sys.exit(
-            "MQTT_BROKER is not set. Copy templates/.env.example to .env "
-            "and fill in your broker address."
+            f"MQTT_BROKER is not configured. Run '{Path(sys.argv[0]).name} init' "
+            f"to create {path}, then edit it with your broker address."
         )
     return {
         "broker": broker,
-        "port": int(os.getenv("MQTT_PORT", "1883")),
-        "user": os.getenv("MQTT_USER") or None,
-        "password": os.getenv("MQTT_PASS") or None,
-        "topic": os.getenv("DEVICE_TOPIC", ""),
+        "port": int(get("MQTT_PORT", "1883")),
+        "user": get("MQTT_USER") or None,
+        "password": get("MQTT_PASS") or None,
+        "topic": get("DEVICE_TOPIC"),
+        "config_path": path,
     }
 
 
@@ -107,7 +158,8 @@ def make_client(cfg):
     except OSError as exc:
         sys.exit(
             f"Cannot connect to MQTT broker {cfg['broker']}:{cfg['port']}: {exc}\n"
-            "Check MQTT_BROKER/MQTT_PORT in .env and that the broker is running."
+            f"Check MQTT_BROKER/MQTT_PORT in {cfg['config_path']} and that the "
+            "broker is running."
         )
     return client
 
@@ -121,10 +173,14 @@ def publish(cfg, payload):
     client.disconnect()
     if not info.is_published():
         sys.exit(
-            "Publish failed (broker did not confirm delivery). "
-            "If the broker requires authentication, set MQTT_USER/MQTT_PASS in .env."
+            "Publish failed (broker did not confirm delivery). If the broker "
+            "requires authentication, set MQTT_USER/MQTT_PASS in the config file."
         )
-    print(f"Published to '{cfg['topic']}': {json.dumps(payload)}")
+    print(f"Command sent to topic '{cfg['topic']}': {json.dumps(payload)}")
+    print(
+        "Note: the broker confirmed delivery (QoS 1); this does NOT confirm the "
+        "device received or executed it. Run 'status' to verify the actual state."
+    )
 
 
 def decode_device_list(bitmask):
@@ -152,13 +208,19 @@ def classify_message(doc):
 
 
 def status(cfg, timeout):
-    """Request settings, collect replies for up to `timeout` seconds and print
-    one structured JSON object the agent can interpret directly."""
+    """Request settings, wait for BOTH the settings reply and a periodic state
+    report (or until timeout) and print one structured JSON object.
+
+    State reports are periodic (CekejOdeslat, default 20 s) and can be delayed
+    up to ~30 s after device boot by the firmware's DB-sync wait, hence the
+    default timeout of 35 s.
+    """
     result = {
-        "settings": None,        # reply to {"settings":"get"}
+        "settings": None,         # reply to {"settings":"get"}
         "enabled_devices": None,  # decoded from settings.deviceList
-        "state": None,           # latest periodic state report, if one arrived
-        "other_messages": [],    # anything else seen on the topic
+        "state": None,            # periodic state report
+        "other_messages": [],     # anything else seen on the topic
+        "note": None,             # filled in when the result is partial
     }
 
     def on_message(_client, _userdata, msg, *_args):
@@ -184,16 +246,11 @@ def status(cfg, timeout):
     client.loop_start()
     client.publish(cfg["topic"], json.dumps({"settings": "get"}), qos=1)
 
-    # Collect until the settings reply arrives; keep a short grace period after
-    # it so a state report published around the same moment is not lost.
     deadline = time.monotonic() + timeout
-    grace_end = None
     while time.monotonic() < deadline:
-        if result["settings"] is not None:
-            if grace_end is None:
-                grace_end = time.monotonic() + 1.0
-            elif time.monotonic() >= grace_end:
-                break
+        # Finish early only once BOTH kinds of data have arrived.
+        if result["settings"] is not None and result["state"] is not None:
+            break
         time.sleep(0.1)
 
     client.loop_stop()
@@ -206,16 +263,28 @@ def status(cfg, timeout):
             "DeskName in the firmware, and both device and this machine use the "
             "same broker."
         )
+    if result["state"] is None:
+        result["note"] = (
+            f"Settings were received but no periodic state report arrived within "
+            f"{timeout}s. State reports repeat every CekejOdeslat seconds "
+            "(default 20) and can be delayed up to ~30 s after device boot; "
+            "re-run with a longer --timeout to capture one."
+        )
+    elif result["settings"] is None:
+        result["note"] = (
+            f"A state report was received but the settings reply did not arrive "
+            f"within {timeout}s; device configuration is unknown."
+        )
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 def coerce_setting(key, value):
-    """Validate a settings:set key against the firmware whitelist and convert
-    the string value to the proper JSON type."""
+    """Validate a settings:set key against the firmware whitelist, convert the
+    string value to the proper JSON type and enforce the sanity range."""
     if key not in SETTINGS_KEYS:
         valid = ", ".join(sorted(SETTINGS_KEYS))
         sys.exit(f"Unknown setting '{key}'. Supported keys: {valid}")
-    rule = SETTINGS_KEYS[key]
+    rule, low, high = SETTINGS_KEYS[key]
     if isinstance(rule, tuple):  # restricted string values
         if value not in rule:
             sys.exit(f"Invalid value for {key}: '{value}'. Allowed: {', '.join(rule)}")
@@ -228,15 +297,23 @@ def coerce_setting(key, value):
             return False
         sys.exit(f"Invalid boolean for {key}: '{value}'. Use true/false.")
     try:
-        return rule(value)
+        number = rule(value)
     except ValueError:
         sys.exit(f"Invalid {rule.__name__} value for {key}: '{value}'")
+    if number != number or number in (float("inf"), float("-inf")):
+        sys.exit(f"Invalid {rule.__name__} value for {key}: '{value}'")
+    if low is not None and not low <= number <= high:
+        sys.exit(f"Value for {key} out of range: {number}. Allowed: {low} to {high}.")
+    return number
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--topic", help="Override DEVICE_TOPIC from .env")
+    parser.add_argument("--topic", help="Override DEVICE_TOPIC from the config file")
+    parser.add_argument("--config", help="Path to an alternative config file")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("init", help="Create the per-user config file")
 
     p_led = sub.add_parser("led", help="Control a white LED")
     p_led.add_argument("target", choices=["LED1", "LED2", "LED3"])
@@ -251,9 +328,9 @@ def main():
     p_relay.add_argument("state", choices=["on", "off"])
 
     p_status = sub.add_parser(
-        "status", help="Request device settings/state; prints structured JSON"
+        "status", help="Request device settings and state; prints structured JSON"
     )
-    p_status.add_argument("--timeout", type=float, default=10.0)
+    p_status.add_argument("--timeout", type=float, default=35.0)
 
     p_set = sub.add_parser("set", help="Change a device setting (validated)")
     p_set.add_argument("key", help="e.g. CekejOdeslat, TempUnit, NightStartHour")
@@ -263,11 +340,19 @@ def main():
     p_raw.add_argument("json", help='e.g. \'{"help":1}\'')
 
     args = parser.parse_args()
-    cfg = load_config()
+
+    if args.command == "init":
+        init_config(Path(args.config) if args.config else default_config_path())
+        return
+
+    cfg = load_config(args.config)
     if args.topic:
         cfg["topic"] = args.topic
     if not cfg["topic"]:
-        sys.exit("DEVICE_TOPIC is not set (in .env) and --topic was not given.")
+        sys.exit(
+            f"DEVICE_TOPIC is not set (in {cfg['config_path']}) and --topic "
+            "was not given."
+        )
 
     if args.command == "led":
         if args.brightness is not None and not 0 <= args.brightness <= 255:

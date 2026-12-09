@@ -88,20 +88,33 @@ the wait immediately.
 
 ## Connection facts
 
-- The firmware connects to the broker **anonymously** (no MQTT username/password).
-  The broker must therefore allow anonymous connections (e.g. `allow_anonymous true`
-  in Mosquitto). There is no per-device access separation: any client on the broker
-  can publish to any device topic. Do not use a public or shared broker; run a
-  private broker on a trusted network, optionally with ACLs for other clients.
+- The firmware connects to the broker **anonymously** (no MQTT username/password)
+  and **without TLS** – all traffic is plaintext. The broker must allow
+  anonymous connections (e.g. `allow_anonymous true` in Mosquitto). There is no
+  per-device access separation: any client on the broker can publish to any
+  device topic. Do not use a public or shared broker and do not send sensitive
+  data over this link; run a private broker on a trusted network, optionally
+  with ACLs for other clients. CLI-side credentials do not protect the device's
+  own connection.
 - Broker address and port are entered in the WiFiManager captive portal on first
   boot (or after `{"reset":"wifi"}`), not in the source code.
 - The MQTT client ID is `<DeskName>-<random suffix>`, so multiple devices may share
   a broker as long as their `DeskName` values differ.
 
-## Building the firmware
+## Firmware source and building
 
-Arduino libraries required (Library Manager): `ArduinoJson`, `PubSubClient`
-(knolleary), `WiFiManager` (tzapu), `DHTesp` (only with the DHT sensor enabled),
-on top of the standard ESP32 Arduino core (provides WiFi, Ticker, Preferences,
-ArduinoOTA). For payloads over 238 bytes raise `MQTT_MAX_PACKET_SIZE` to 1024 in
-`PubSubClient.h`.
+The firmware is the open-source **ESP32-Mqtt** project (MIT license); the user
+downloads the source from its GitHub repository (Vladous/ESP32-Mqtt) – this
+package intentionally contains no firmware files.
+
+- **Supported board: LOLIN S2 Mini (ESP32-S2).** Pin assignments in
+  `devicePins.cpp` are fixed for this board; other ESP32 boards require editing
+  that file (e.g. classic ESP32 has GPIO39 input-only and GPIO6–11 reserved).
+- **Default configuration enables only the RGB LED** (`DeviceType = LED_RGB` in
+  `config.h`). White LEDs and the relay must be enabled there explicitly and
+  the matching hardware connected; sensors have separate `use*` switches.
+- Arduino libraries required (Library Manager): `ArduinoJson`, `PubSubClient`
+  (knolleary), `WiFiManager` (tzapu), `DHTesp` (only with the DHT sensor
+  enabled), on top of the standard ESP32 Arduino core (provides WiFi, Ticker,
+  Preferences, ArduinoOTA). For payloads over 238 bytes raise
+  `MQTT_MAX_PACKET_SIZE` to 1024 in `PubSubClient.h`.

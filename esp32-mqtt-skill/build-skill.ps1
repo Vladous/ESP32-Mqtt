@@ -1,17 +1,17 @@
 # Builds the Agensi.io skill package: esp32-mqtt-controller.zip
 #
-# Agensi zip structure requirement (see agensi.io/learn/skill-md-creator-checklist):
-#   - ONE top-level folder named after the skill, with SKILL.md at the root of
-#     that folder (NOT at the zip root, NOT double-nested)
-#   - text files only, no __pycache__/.DS_Store/Thumbs.db, no binaries
-#
-# Firmware sources are copied from the repository root into firmware/.
+# Agensi packaging rules (agensi.io/docs/packaging):
+#   - one top folder with SKILL.md is fine; text files only, no executables
+#   - no bundled dependencies (.venv, site-packages, node_modules)
+#   - scripts must be self-contained (they run from a temp file and cannot
+#     read other package files) and ideally under 20 KB each
+#   - firmware is NOT bundled: buyers' agents may not save package files to
+#     disk, so the firmware is referenced via its public GitHub repository
 
 $ErrorActionPreference = 'Stop'
 
 $skillName = 'esp32-mqtt-controller'               # must match 'name' in SKILL.md
 $skillDir  = $PSScriptRoot                         # ...\esp32-mqtt-skill
-$repoRoot  = Split-Path $skillDir -Parent          # ...\ESP32-Mqtt
 $staging   = Join-Path $skillDir '_staging'
 $pkgRoot   = Join-Path $staging $skillName         # top-level folder inside the zip
 $zipPath   = Join-Path $skillDir "$skillName.zip"
@@ -19,9 +19,8 @@ $zipPath   = Join-Path $skillDir "$skillName.zip"
 if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 
-New-Item -ItemType Directory -Path $pkgRoot, (Join-Path $pkgRoot 'firmware') | Out-Null
+New-Item -ItemType Directory -Path $pkgRoot | Out-Null
 
-# Skill files
 Copy-Item (Join-Path $skillDir 'SKILL.md')   $pkgRoot
 Copy-Item (Join-Path $skillDir 'README.md')  $pkgRoot
 Copy-Item (Join-Path $skillDir 'scripts')    $pkgRoot -Recurse
@@ -29,25 +28,34 @@ Copy-Item (Join-Path $skillDir 'templates')  $pkgRoot -Recurse
 Copy-Item (Join-Path $skillDir 'references') $pkgRoot -Recurse
 Copy-Item (Join-Path $skillDir 'examples')   $pkgRoot -Recurse
 
-# Firmware sources from the repository root
-$firmwareFiles = @('*.ino', '*.cpp', '*.h') | ForEach-Object {
-    Get-ChildItem -Path $repoRoot -Filter $_ -File
+# Strip anything the security scan would flag or that must never ship:
+# caches, hidden OS files, archives, virtual environments and real .env files
+# (only templates/.env.example may stay).
+Get-ChildItem $staging -Recurse -Directory -Force |
+    Where-Object { $_.Name -in '__pycache__', '.venv', 'venv', 'site-packages', 'node_modules' } |
+    Remove-Item -Recurse -Force
+Get-ChildItem $staging -Recurse -File -Force | Where-Object {
+    ($_.Name -in '.DS_Store', 'Thumbs.db') -or
+    ($_.Extension -in '.pyc', '.zip') -or
+    ($_.Name -eq '.env') -or
+    ($_.Name -like '.env.*' -and $_.FullName -notlike '*\templates\.env.example')
+} | Remove-Item -Force
+
+# Guard: fail the build if anything resembling a real credential remains.
+$leaks = Get-ChildItem $staging -Recurse -File |
+    Select-String -Pattern 'MQTT_PASS\s*=\s*\S+' |
+    Where-Object { $_.Line -notmatch 'MQTT_PASS\s*=\s*$' }
+if ($leaks) {
+    $leaks | ForEach-Object { Write-Host "LEAK? $($_.Path):$($_.LineNumber): $($_.Line.Trim())" }
+    throw 'Possible credentials found in package - build aborted.'
 }
-$firmwareDocs = @('README.md', 'README.en.md', 'Parts-List.md', 'MODULE_VERSION_HISTORY.md') |
-    ForEach-Object { Join-Path $repoRoot $_ } | Where-Object { Test-Path $_ }
 
-$firmwareFiles | Copy-Item -Destination (Join-Path $pkgRoot 'firmware')
-$firmwareDocs  | Copy-Item -Destination (Join-Path $pkgRoot 'firmware')
+# Guard: warn when a script exceeds the 20 KB review guideline.
+Get-ChildItem (Join-Path $pkgRoot 'scripts') -File | Where-Object Length -gt 20KB |
+    ForEach-Object { Write-Warning "$($_.Name) is over 20 KB ($([int]($_.Length/1KB)) KB)" }
 
-# Strip caches and hidden OS files the security scan would flag
-Get-ChildItem $staging -Recurse -Directory -Filter '__pycache__' | Remove-Item -Recurse -Force
-Get-ChildItem $staging -Recurse -File -Force |
-    Where-Object { $_.Name -in '.DS_Store', 'Thumbs.db' -or $_.Extension -in '.pyc', '.zip' } |
-    Remove-Item -Force
-
-# Zip with the skill folder as the single top-level entry
 Compress-Archive -Path $pkgRoot -DestinationPath $zipPath
 Remove-Item $staging -Recurse -Force
 
-$size = (Get-Item $zipPath).Length / 1MB
-Write-Host ("Created {0} ({1:N2} MB)" -f $zipPath, $size)
+$size = (Get-Item $zipPath).Length / 1KB
+Write-Host ("Created {0} ({1:N0} KB)" -f $zipPath, $size)

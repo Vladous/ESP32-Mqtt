@@ -1,11 +1,13 @@
 # Podklady pro Agensi formulář (NENÍ součástí zipu)
 
-Pravidla: název max 60 znaků, summary max 300 znaků, „What it does“ 3–6 funkcí,
-**žádné externí odkazy** v textech nabídky (ani GitHub, ani vlastní web).
+Pole podle aktuálního formuláře (docs/submit-on-the-website). Pravidla: název
+max 60 znaků (ne jako název souboru), summary max 300 znaků, „What it does“
+3–6 položek začínajících slovesem, **žádné odkazy na jiné weby** v textech
+nabídky (ani GitHub, ani vlastní web) – službu lze jmenovat, ale bez odkazu.
 
 ## Logo
 
-512 × 512 px – doporučuji vyrobit z fotky desky nebo schématu (Images/ v repu),
+512 × 512 px, do 5 MB – vyrobit z fotky desky nebo schématu (Images/ v repu),
 bez textu, jednoduchý motiv (ESP32 čip + žárovka).
 
 ## Name (max 60 znaků)
@@ -18,82 +20,126 @@ ESP32 MQTT Controller: Lights, RGB & Relay for Smart Home
 ## Summary (max 300 znaků)
 
 ```
-Control ESP32-based smart-home devices from your AI agent: dimmable white LEDs,
-an RGB LED and a relay over your own local MQTT broker. Includes ready-to-flash
-firmware, a safe Python CLI, full protocol reference and worked examples.
-Runs fully on your network - no cloud, no accounts.
+Control ESP32 smart-home devices from your AI agent: dimmable white LEDs, an
+RGB LED and a relay. Everything runs through your own local MQTT broker - no
+separate IoT cloud service or vendor account required. Works with the
+open-source ESP32-Mqtt firmware (MIT).
 ```
-(287 znaků)
+(263 znaků)
 
-## What it does (3–6 funkcí)
+## What it does (3–6, začínat slovesem)
 
-1. Turns lights and relays on/off and dims LEDs (0–255) by natural-language requests
-2. Sets any RGB color on the LED strip output
-3. Reads live device status: states, brightness, color, temperature, humidity, Wi-Fi signal
-4. Changes device settings safely through a validated whitelist (reporting interval, units, night mode)
-5. Guides you through flashing the included open-source ESP32 firmware and first-boot setup
-6. Keeps credentials local: broker details stay in a .env file, never in the chat
+1. Turns lights and relays on/off and dims LEDs (0–255) from natural-language requests
+2. Sets any RGB color on the LED output
+3. Reads live device status and verifies commands actually took effect: states, brightness, color, temperature, humidity, Wi-Fi signal
+4. Changes device settings safely through a validated whitelist with range checks (reporting interval, units, night mode)
+5. Guides you through building and flashing the open-source ESP32-Mqtt firmware and first-boot setup
+6. Keeps credentials local: broker details stay in a per-user config file, never in the chat
 
-## Description
+## Who it's for (max 4)
 
-```
-Turn your AI agent into a smart-home controller for ESP32 devices.
+| Who | What they get | A request to try |
+|---|---|---|
+| Smart-home tinkerers | Voice-of-agent control of DIY ESP32 lights without any cloud | "Turn the workshop RGB strip blue" |
+| Home-lab owners | A safe CLI bridge between their agent and a private Mosquitto broker | "Is the grow-light relay on right now?" |
+| ESP32 beginners | A guided path from bare board to agent-controlled device | "Help me flash and configure my ESP32 light" |
 
-This skill contains everything needed end to end: the complete, open-source
-ESP32 firmware (Arduino) for up to three dimmable white LEDs, an RGB LED and a
-relay, plus a small auditable Python CLI the agent uses to publish MQTT commands,
-a full protocol reference and worked request-to-command examples.
-
-How it works: you flash the included firmware to any ESP32 board, enter your
-Wi-Fi and MQTT broker details in the device's captive portal, and fill one local
-.env file. From then on you just ask your agent - "turn on the desk light",
-"make the strip purple", "is the relay on?" - and it runs the bundled CLI
-against your own broker.
-
-Everything runs on your network. There is no cloud service, no account, and no
-telemetry; the only runtime network traffic is MQTT to the broker you configure.
-Destructive actions (restart, factory reset) always require your confirmation,
-and settings changes go through a validated whitelist so the agent cannot
-misconfigure your device.
-
-Requirements: an MQTT broker that accepts anonymous device connections (e.g.
-Mosquitto on a private network), Python 3.9+, and an ESP32 board. Setup scripts
-create an isolated Python environment - no global changes to your machine.
-```
-
-## See it in action
+## Description (Markdown, „About this skill“)
 
 ```
-You: "Make the LED strip warm purple and dim the desk lamp to 30%."
+Your ESP32 lights and relays, controlled by your AI agent - with no IoT cloud
+in between.
+
+**The problem:** DIY ESP32 devices are easy to build but awkward to control.
+Vendor apps want accounts and clouds; raw MQTT means remembering topics and
+JSON payloads.
+
+**How it works:** this skill teaches your agent the complete MQTT protocol of
+the open-source ESP32-Mqtt firmware (MIT licensed). A small, auditable Python
+CLI publishes the commands: on/off and dimming for up to three white LEDs, any
+RGB color, and a relay. A status command reads the device's real state back,
+so the agent can verify a command actually took effect instead of just
+assuming it did. Configuration lives in one per-user file created by an init
+command; your broker password never appears in the chat or in command lines.
+
+**Why this beats prompting it yourself:** the agent gets the exact topic
+structure, payload schemas, a validated settings whitelist with range checks,
+troubleshooting steps and worked examples - no guessing, no malformed
+payloads, no accidental misconfiguration.
+
+**Requirements:** your own MQTT broker (e.g. Mosquitto) on a private, trusted
+network; it must accept anonymous device connections. Python 3.9+ with the
+paho-mqtt package. A LOLIN S2 Mini (ESP32-S2) board flashed with the
+ESP32-Mqtt firmware, which you download from its public repository (MIT).
+
+**Known limitations:** the firmware connects to the broker anonymously and
+without TLS - use a private broker only. The default firmware configuration
+enables just the RGB LED; white LEDs, the relay and sensors are enabled in
+config.h. Other ESP32 boards than the LOLIN S2 Mini require editing the pin
+mapping. No telemetry is sent to the author or any third party - device data
+flows only into your own broker.
+```
+
+## See it in action (700+ znaků doporučeno)
+
+```
+You: "Make the RGB strip purple, and make sure it really happened."
 
 Agent:
-- runs: python scripts/mqtt_control.py rgb on --color 180 0 120
-- runs: python scripts/mqtt_control.py led LED1 on --brightness 77
-- replies: "Done - RGB strip is purple, desk lamp dimmed to 30%."
+1. Runs: python mqtt_control.py rgb on --color 128 0 255
+   Output: Command sent to topic 'Svetlo_05':
+   {"device": "RGB", "state": "on", "spectrumRGB": [128, 0, 255]}
+   Note: the broker confirmed delivery; this does NOT confirm the device
+   executed it.
+2. Runs: python mqtt_control.py status
+   Output (shortened): {"enabled_devices": ["RGB"], "state": {"devices":
+   [{"device": "RGB", "state": "on", "spectrumRGB": [128, 0, 255]}],
+   "signal": -55}}
+3. Replies: "Done and verified - the device reports the RGB strip is ON with
+   color 128/0/255 (purple). Wi-Fi signal is good (-55 dBm)."
 
-You: "What's the state of the workshop device?"
+You: "What's the temperature in the workshop?"
 
-Agent:
-- runs: python scripts/mqtt_control.py status
-- replies: "RGB strip ON (purple), desk lamp ON at 30%, relay OFF,
-  room 22.5 °C / 45 % humidity, Wi-Fi signal good."
+Agent runs status again and replies: "22.5 °C at 45 % humidity, measured by
+the DHT sensor on your ESP32."
 ```
 
 ## Technical details (volitelné)
 
 ```
-Transport: MQTT 3.1.1 (PubSubClient), JSON payloads up to ~950 B.
+Transport: MQTT 3.1.1 (PubSubClient), JSON payloads up to ~950 B, QoS 1.
 Device topic = configurable device name; state reports published periodically.
-CLI: Python 3.9+, paho-mqtt (1.x/2.x), python-dotenv; works on Windows/macOS/Linux.
+CLI: single-file Python 3.9+ script, dependency paho-mqtt (1.x/2.x);
+config in %APPDATA%\esp32-mqtt\.env or ~/.config/esp32-mqtt/.env, created by
+an init command; env-var overrides; --config for custom paths.
 Firmware: ESP32 Arduino core + ArduinoJson, PubSubClient, WiFiManager, DHTesp;
-optional sensors (DHT temperature/humidity, current draw, clap, wave) and OTA.
-Tested agents: works with any agent able to run local shell commands.
+board LOLIN S2 Mini (ESP32-S2); optional sensors (DHT, current, clap, wave)
+and OTA. Source public under MIT.
 ```
+
+## Compatibility note
+
+```
+Requires an AI agent with local shell execution and network access to your
+MQTT broker (cloud-hosted agents without access to your LAN will not work).
+Python 3.9+. Device: LOLIN S2 Mini (ESP32-S2); other boards need a pin-map
+edit.
+```
+
+## Categories / Tags
+
+Kategorie: Smart home / IoT / Developer tools (max 3, první určuje stránku).
+Tagy: esp32, mqtt, smart home, iot, lights, relay, home automation, mosquitto.
+
+## Permissions (kontrola po detekci ze ZIPu)
+
+Očekávané: network (MQTT broker uživatele), shell/python execution, zápis
+jednoho konfiguračního souboru v uživatelském profilu. Nic dalšího.
 
 ## Cena a plán monetizace
 
-**Start: Free** (bez nutnosti Stripe/KYC) – cíl: recenze, ověření instalace u reálných
-uživatelů, data o zájmu z Creator Studia (page views, uses).
+**Start: Free** (bez nutnosti Stripe/KYC) – cíl: recenze, ověření instalace u
+reálných uživatelů, data o zájmu z Creator Studia (page views, uses).
 
 **Přechod na placené – připraveno od začátku:**
 
@@ -103,14 +149,12 @@ uživatelů, data o zájmu z Creator Studia (page views, uses).
    - ověřeno na min. 2 agentech (Claude + další).
 2. **Před přepnutím** dokončit Stripe Connect onboarding + KYC (IBAN, doklad,
    FO/OSVČ) – bez toho nelze placený skill aktivovat. Lze udělat kdykoli předem.
-3. **Cena po přepnutí: $5** (z toho 70 % = $3.50/prodej). Po dalších recenzích
-   případně $9.99 (medián placených skillů).
+3. **Cena po přepnutí: $5** (z toho 70 % = $3.50/prodej). Pozn.: pod $5 platí
+   zákazníci jen z Agensi kreditu, od $5 i kartou – další důvod pro $5.
+   Po dalších recenzích případně $9.99 (medián placených skillů).
 4. **Pozor:** stávající free uživatelé po zpoplatnění ztrácí přístup a museli by
-   koupit. Proto přepnout spíš dřív (malá uživatelská báze), nebo alternativa:
-   nechat free verzi beze změny a vydat placenou „Pro“ variantu jako druhý skill
-   (např. + pokročilé scénáře/automatizace) a využít bundly.
-5. **Při přepnutí** využít time-boxed launch slevu (zobrazuje se na kartě skillu
-   i v marketplace) a ohlásit to jako update – každá nová verze je důvod k postu.
+   koupit (potvrzuje se při změně). Proto přepnout spíš dřív (malá báze), nebo
+   alternativa: nechat free verzi a vydat placenou „Pro“ variantu + bundle.
+5. **Při přepnutí** využít time-boxed launch slevu a ohlásit jako update.
 
-**Průběžně (zvyšuje hodnotu před zpoplatněním):** shipovat updaty (pro kupce
-zdarma, pro ranking signál aktivity), sbírat feedback z recenzí do changelogu.
+**Průběžně:** shipovat updaty (pro kupce zdarma), sbírat feedback z recenzí.
