@@ -197,7 +197,7 @@ void connectToNetwork() {
         lastRoamScanAt = now;
         WiFi.scanDelete();
         WiFi.scanNetworks(true);  // async
-        publishNetworkDiag("Roam scan start: rssi=" + String(WiFi.RSSI()));
+        //publishNetworkDiag("Roam scan start: rssi=" + String(WiFi.RSSI()));
         roamScanRunning = true;
       }
     } else if (roamScanRunning) {
@@ -214,8 +214,6 @@ void connectToNetwork() {
   else if ((now - offlineStart) > offlineRestartMs) {
     // dlouhodobá neschopnost připojení -> restart
     Serial.println("Network watchdog: restarting device due to prolonged offline state");
-    // ukažme to i do MQTT logu pokud to jde
-    debugMQTT("Network watchdog: restarting device due to prolonged offline state");
     // reset pomocí restartu
     ESP.restart();
     return;
