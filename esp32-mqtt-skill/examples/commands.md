@@ -41,21 +41,23 @@ Published: `{"device": "RELAY", "state": "off"}`
 python scripts/mqtt_control.py status
 ```
 
-Sends `{"settings":"get"}` and prints the device replies. A typical state report:
+Sends `{"settings":"get"}`, collects replies and prints one structured JSON object:
 
 ```json
 {
-  "devices": [{"device": "RGB", "state": "on", "spectrumRGB": [128, 0, 255]}],
-  "temp": 22.5,
-  "tempUnit": "C",
-  "hum": 45,
-  "signal": -55,
-  "bssid": "AA:BB:CC:DD:EE:FF"
+  "settings": {"ip": "192.168.1.42", "deviceList": 8, "Verze": "5.0", "TeplotaChip": 36},
+  "enabled_devices": ["RGB"],
+  "state": {
+    "devices": [{"device": "RGB", "state": "on", "spectrumRGB": [128, 0, 255]}],
+    "temp": 22.5, "tempUnit": "C", "hum": 45, "signal": -55
+  },
+  "other_messages": []
 }
 ```
 
-Summarize this for the user, e.g.: "RGB LED is ON (purple), room temperature 22.5 °C,
-humidity 45 %, Wi-Fi signal good (−55 dBm)."
+`state` may be `null` – state reports are periodic (default every 20 s); rerun with
+`--timeout 25` to catch one. Summarize for the user, e.g.: "RGB LED is ON (purple),
+room temperature 22.5 °C, humidity 45 %, Wi-Fi signal good (−55 dBm)."
 
 ## "What settings does my device support?"
 
@@ -67,8 +69,11 @@ python scripts/mqtt_control.py status --timeout 10
 ## "Report state every 60 seconds instead of 20"
 
 ```bash
-python scripts/mqtt_control.py raw '{"settings":"set","CekejOdeslat":60}'
+python scripts/mqtt_control.py set CekejOdeslat 60
 ```
+
+Published: `{"settings": "set", "CekejOdeslat": 60.0}` – the `set` subcommand
+validates the key against the firmware whitelist and converts the value type.
 
 ## Controlling a second device without editing .env
 

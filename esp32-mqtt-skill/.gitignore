@@ -3,3 +3,4 @@
 _staging/
 scripts/__pycache__/
 .env
+.venv/

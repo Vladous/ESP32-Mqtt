@@ -18,8 +18,17 @@ over MQTT.
 
 - An MQTT broker reachable from this machine (e.g. Mosquitto on the local network).
   This skill does NOT provide a broker or any cloud service.
-- Python 3.9+ with `paho-mqtt` and `python-dotenv`
-  (install with `pip install -r scripts/requirements.txt`).
+- **The broker must accept anonymous connections from the device**: the ESP32-Mqtt
+  firmware connects without an MQTT username/password (only this CLI supports
+  credentials). Also note the firmware does not isolate devices from each other –
+  anyone on the broker can publish to any device topic. Therefore never run this
+  on a public/shared broker; use a private broker on a trusted network (optionally
+  with ACLs restricting other clients).
+- Python 3.9+ with `paho-mqtt` and `python-dotenv`. Recommended: run
+  `scripts/setup.ps1` (Windows) or `scripts/setup.sh` (Linux/macOS) to create a
+  local `.venv` inside the skill folder – no global Python changes. Installing the
+  packages requires internet access to PyPI; after that, the only network activity
+  is MQTT to the user's broker.
 - An ESP32 flashed with the firmware in `firmware/` (Arduino IDE / arduino-cli).
 
 ## Setup instructions for the agent
@@ -62,24 +71,35 @@ Run `python scripts/mqtt_control.py` from the skill folder (it loads `.env` itse
 | RGB on with color | `python scripts/mqtt_control.py rgb on --color 255 0 128` (each 0–255) |
 | RGB off | `python scripts/mqtt_control.py rgb off` |
 | Read device status | `python scripts/mqtt_control.py status` |
+| Change a setting (validated) | `python scripts/mqtt_control.py set CekejOdeslat 60` |
 | Raw JSON command | `python scripts/mqtt_control.py raw '{"help":1}'` |
 
 A device only reacts to targets enabled in its `DeviceType` bitmask; others are
-silently ignored. For admin/diagnostic payloads (`settings`, `restart`, `reset`,
-`help`, version reports) use the `raw` subcommand with the payloads listed in
-`references/mqtt-protocol.md`.
+silently ignored. For settings changes always prefer the `set` subcommand – it
+validates the key and value type against the firmware whitelist. Use `raw` only for
+the remaining admin/diagnostic payloads (`restart`, `reset`, `help`, version reports)
+listed in `references/mqtt-protocol.md`.
 
 ## Output format (how to respond to the user)
 
 - After a control command: confirm in one sentence what was changed, e.g.
   "Turned the relay ON on device `Svetlo_05`." Include the published payload only
   if the user asks for details.
-- After `status`: summarize as a short bullet list – one bullet per device with its
-  state (and brightness/color), plus temperature/humidity/signal if present. Do not
-  dump raw JSON unless the user asks for it.
-- On failure (timeout, connection refused): state which step failed, then check in
-  order: broker reachable? `.env` values correct? device powered and on Wi-Fi?
-  `DEVICE_TOPIC` matching `DeskName`?
+- `status` prints one structured JSON object with these fields:
+  - `settings` – the device's reply to `{"settings":"get"}` (IP, firmware version,
+    configuration, chip temperature) or `null` if none arrived;
+  - `enabled_devices` – list like `["LED1","RGB"]` decoded from the device's
+    `DeviceType` bitmask (only these targets accept commands);
+  - `state` – the latest periodic state report (device states, brightness/color,
+    `temp`/`hum`/`Amp`/`signal`) or `null`; state reports are periodic (default
+    every 20 s), so `null` here is normal – rerun with a longer `--timeout` to
+    catch one;
+  - `other_messages` – anything else seen on the topic.
+  Summarize this for the user as a short bullet list; do not dump the raw JSON
+  unless asked.
+- On failure (timeout, connection refused): the script prints which step failed and
+  what to check (broker reachable? `.env` values correct? device powered and on
+  Wi-Fi? `DEVICE_TOPIC` matching `DeskName`?). Relay that guidance to the user.
 
 ## Security rules
 
@@ -89,4 +109,6 @@ silently ignored. For admin/diagnostic payloads (`settings`, `restart`, `reset`,
 - Destructive commands (`{"reset":...}`, `{"restart":1}`) require explicit user
   confirmation first. `{"reset":"wifi"}` wipes Wi-Fi + broker settings and takes the
   device offline until reconfigured via its captive portal – warn the user.
+- Change settings only through the `set` subcommand (whitelisted keys, typed
+  values); do not craft `{"settings":"set",...}` payloads via `raw`.
 - Operate only inside this skill folder; do not modify system configuration.

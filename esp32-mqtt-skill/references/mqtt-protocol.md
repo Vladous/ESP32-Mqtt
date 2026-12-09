@@ -89,7 +89,19 @@ the wait immediately.
 ## Connection facts
 
 - The firmware connects to the broker **anonymously** (no MQTT username/password).
+  The broker must therefore allow anonymous connections (e.g. `allow_anonymous true`
+  in Mosquitto). There is no per-device access separation: any client on the broker
+  can publish to any device topic. Do not use a public or shared broker; run a
+  private broker on a trusted network, optionally with ACLs for other clients.
 - Broker address and port are entered in the WiFiManager captive portal on first
   boot (or after `{"reset":"wifi"}`), not in the source code.
 - The MQTT client ID is `<DeskName>-<random suffix>`, so multiple devices may share
   a broker as long as their `DeskName` values differ.
+
+## Building the firmware
+
+Arduino libraries required (Library Manager): `ArduinoJson`, `PubSubClient`
+(knolleary), `WiFiManager` (tzapu), `DHTesp` (only with the DHT sensor enabled),
+on top of the standard ESP32 Arduino core (provides WiFi, Ticker, Preferences,
+ArduinoOTA). For payloads over 238 bytes raise `MQTT_MAX_PACKET_SIZE` to 1024 in
+`PubSubClient.h`.

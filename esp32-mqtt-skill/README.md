@@ -20,22 +20,44 @@ your own local MQTT broker, using the open-source
 ## Requirements
 
 - An MQTT broker on your network (e.g. [Mosquitto](https://mosquitto.org/)) –
-  nothing is hosted in the cloud and no data leaves your network.
-- Python 3.9+ (`pip install -r scripts/requirements.txt`).
+  nothing is hosted in the cloud. **The broker must accept anonymous connections**:
+  the ESP32 firmware connects without MQTT credentials (the CLI supports them, the
+  device does not). Use a private broker on a trusted network, never a public one.
+- Python 3.9+. Run `scripts/setup.ps1` (Windows) or `scripts/setup.sh` (Linux/macOS)
+  to install the dependencies into a local `.venv` – no global Python changes.
 - An ESP32 board flashed with the included firmware (Arduino IDE / arduino-cli).
+
+**Network use:** runtime MQTT communication is limited to the broker you configure
+in `.env`. Installing the required Python packages requires internet access to PyPI;
+nothing else is downloaded or contacted.
+
+## Flashing the firmware
+
+Open `firmware/ESP32-Mqtt.ino` in Arduino IDE (or arduino-cli) with the **ESP32
+Arduino core** installed, plus these libraries from the Library Manager:
+
+- `ArduinoJson`
+- `PubSubClient` (knolleary) – for payloads over 238 bytes raise
+  `MQTT_MAX_PACKET_SIZE` to 1024 in `PubSubClient.h`
+- `WiFiManager` (tzapu)
+- `DHTesp` (only needed when the DHT temperature sensor is enabled)
+
+Before flashing set `DeskName` and `DeviceType` in `firmware/config.h`.
 
 ## Quick start
 
-1. Copy `templates/.env.example` to `.env` and fill in your broker IP, port and the
+1. Run `scripts/setup.ps1` / `scripts/setup.sh` (creates `.venv` with dependencies).
+2. Copy `templates/.env.example` to `.env` and fill in your broker IP, port and the
    device name (`DeskName` from `firmware/config.h`).
-2. Flash `firmware/ESP32-Mqtt.ino` to your ESP32; on first boot join its Wi-Fi
+3. Flash the firmware to your ESP32; on first boot join its Wi-Fi
    access point and enter your Wi-Fi and broker details in the captive portal.
-3. Ask your agent to "turn on the LED" – or try it yourself:
+4. Ask your agent to "turn on the LED" – or try it yourself:
    `python scripts/mqtt_control.py led LED1 on`
 
 ## Privacy & security
 
 - Broker credentials live only in your local `.env`; the agent is instructed never
   to print them.
-- The only network connection is to the MQTT broker **you** configure.
+- Runtime network traffic is MQTT to the broker **you** configure – nothing else.
 - Destructive actions (restart, factory reset) require your explicit confirmation.
+- Settings changes go through a validated `set` command with a whitelist of keys.
