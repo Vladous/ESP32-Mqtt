@@ -22,6 +22,7 @@ Je určený pro opakované použití nad celým projektem, ne pro jeden konkrét
 - **Inicializace systému:** `initSystem.*`
 - **OTA update:** `ota.*`
 - **Konfigurace:** `config.*`
+- **Agensi skill balíček:** `esp32-mqtt-skill/` (SKILL.md, CLI skript, šablony, build skript)
 
 ## 3) Trvalá pravidla pro změny
 - Udržovat změny minimální a cílené.
@@ -58,7 +59,7 @@ Jakmile uživatel požadavek výslovně potvrdí (např. „ano, tak to chci“)
 - Při implementaci vždy ověřit i dříve potvrzené globální požadavky, pokud s nimi změna souvisí.
 
 ### Aktivní požadavky
-- _(zatím žádné trvale potvrzené požadavky)_
+- **Synchronizace Agensi skillu:** Každá změna, která se dotkne MQTT protokolu (topicy, JSON payloady, příkazy, chování při připojení) nebo konfigurace v `config.h`, se musí vždy promítnout i do složky `esp32-mqtt-skill/` (SKILL.md, `references/`, `examples/`, `scripts/mqtt_control.py`, šablony) a balíček se musí znovu sestavit přes `esp32-mqtt-skill/build-skill.ps1`.
 - **Příklad formulace:** „Systém musí průběžně kontrolovat dostupnost Wi-Fi a při výpadku provést bezpečný reconnect bez blokování hlavní smyčky.“
 
 ## Mini-prompt (projektový)

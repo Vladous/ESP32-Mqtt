@@ -1,0 +1,5 @@
+# Build artifacts – the zip is rebuilt with build-skill.ps1
+*.zip
+_staging/
+scripts/__pycache__/
+.env
