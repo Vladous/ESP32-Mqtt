@@ -2,12 +2,14 @@
 # Not part of the ZIP. Requires: python with paho-mqtt installed.
 #
 # Usage:  .\tests\run-tests.ps1            (offline tests only)
-#         .\tests\run-tests.ps1 -Online    (adds broker tests via test.mosquitto.org)
+#         .\tests\run-tests.ps1 -Online    (adds broker tests via public MQTT)
+# Set MQTT_TEST_BROKER to override the default test.mosquitto.org endpoint.
 
 param([switch]$Online)
 
 $ErrorActionPreference = 'Stop'
 $skillDir = Split-Path $PSScriptRoot -Parent
+$mqttTestBroker = if ($env:MQTT_TEST_BROKER) { $env:MQTT_TEST_BROKER } else { 'test.mosquitto.org' }
 $failures = 0
 
 function Assert($name, [bool]$cond) {
@@ -57,7 +59,7 @@ Assert 'cli: missing config -> helpful error' ($LASTEXITCODE -eq 1 -and "$out" -
 python $script --config $cfg init | Out-Null
 Assert 'cli: init creates config' (Test-Path $cfg)
 
-@("MQTT_BROKER=test.mosquitto.org", "DEVICE_TOPIC=$topic") | Set-Content $cfg
+@("MQTT_BROKER=$mqttTestBroker", "DEVICE_TOPIC=$topic") | Set-Content $cfg
 
 $out = python $script --config $cfg set NightStartHour 999 2>&1
 Assert 'cli: hour range rejected' ($LASTEXITCODE -eq 1 -and "$out" -match 'out of range')
@@ -76,10 +78,10 @@ $out = python $script --config $cfg raw $rawPayload 2>&1
 Assert 'cli: raw settings:set refused' ($LASTEXITCODE -eq 1 -and "$out" -match 'Refusing')
 $out = python $script --config $cfg status --timeout nan 2>&1
 Assert 'cli: nan timeout rejected' ($LASTEXITCODE -eq 1 -and "$out" -match 'positive finite')
-@("MQTT_BROKER=test.mosquitto.org", "MQTT_PORT=abc", "DEVICE_TOPIC=$topic") | Set-Content $cfg
+@("MQTT_BROKER=$mqttTestBroker", "MQTT_PORT=abc", "DEVICE_TOPIC=$topic") | Set-Content $cfg
 $out = python $script --config $cfg relay on 2>&1
 Assert 'cli: invalid port -> friendly error' ($LASTEXITCODE -eq 1 -and "$out" -match '1-65535' -and "$out" -notmatch 'Traceback')
-@("MQTT_BROKER=test.mosquitto.org", "DEVICE_TOPIC=$topic") | Set-Content $cfg
+@("MQTT_BROKER=$mqttTestBroker", "DEVICE_TOPIC=$topic") | Set-Content $cfg
 $out = python $script --config $cfg check-config 2>&1 | Out-String
 Assert 'cli: check-config passes and hides password' ($LASTEXITCODE -eq 0 -and $out -match 'Config OK' -and $out -notmatch 'secret')
 
@@ -88,7 +90,7 @@ if ($Online) {
     Assert 'cli: restart hint printed' ($out -match 'restart')
 
     # Full status scenario against a fake device
-    $resp = Start-Process python -ArgumentList "$PSScriptRoot\fake_device.py", $topic, 'full' -PassThru -NoNewWindow
+    $resp = Start-Process python -ArgumentList "$PSScriptRoot\fake_device.py", $topic, 'full', $mqttTestBroker -PassThru -NoNewWindow
     Start-Sleep 5
     $json = python $script --config $cfg status --timeout 15 | ConvertFrom-Json
     Assert 'status full: settings received' ($null -ne $json.settings)
@@ -107,8 +109,8 @@ if ($Online) {
     # The fake emits firmware-shaped DB-sync request/fallback messages and
     # accelerates report cycles; the production gate itself has a C++ host test.
     $topicBoot = "$topic-boot"
-    @("MQTT_BROKER=test.mosquitto.org", "DEVICE_TOPIC=$topicBoot") | Set-Content $cfg
-    $resp = Start-Process python -ArgumentList "$PSScriptRoot\fake_device.py", $topicBoot, 'boot' -PassThru -NoNewWindow
+    @("MQTT_BROKER=$mqttTestBroker", "DEVICE_TOPIC=$topicBoot") | Set-Content $cfg
+    $resp = Start-Process python -ArgumentList "$PSScriptRoot\fake_device.py", $topicBoot, 'boot', $mqttTestBroker -PassThru -NoNewWindow
     Start-Sleep 5
     $json = python $script --config $cfg status --timeout 1 | ConvertFrom-Json
     Assert 'status boot: extends short timeout through deferred state window' ($null -ne $json.settings -and $null -ne $json.state)
@@ -117,8 +119,8 @@ if ($Online) {
 
     # Partial status scenario (settings only -> note)
     $topic2 = "$topic-p"
-    @("MQTT_BROKER=test.mosquitto.org", "DEVICE_TOPIC=$topic2") | Set-Content $cfg
-    $resp = Start-Process python -ArgumentList "$PSScriptRoot\fake_device.py", $topic2, 'partial' -PassThru -NoNewWindow
+    @("MQTT_BROKER=$mqttTestBroker", "DEVICE_TOPIC=$topic2") | Set-Content $cfg
+    $resp = Start-Process python -ArgumentList "$PSScriptRoot\fake_device.py", $topic2, 'partial', $mqttTestBroker -PassThru -NoNewWindow
     Start-Sleep 5
     $json = python $script --config $cfg status --timeout 8 | ConvertFrom-Json
     Assert 'status partial: settings received' ($null -ne $json.settings)
