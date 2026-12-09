@@ -37,11 +37,6 @@ import sys
 import time
 from pathlib import Path
 
-try:
-    import paho.mqtt.client as mqtt
-except ImportError:
-    sys.exit("Missing dependency. Install it with: python -m pip install paho-mqtt")
-
 # Template written by 'init'. Embedded here because this script must be
 # self-contained (it cannot read other files of the skill package).
 CONFIG_TEMPLATE = """\
@@ -67,18 +62,25 @@ DEVICE_BITS = [
 ]
 
 # Whitelist of settings:set keys the firmware accepts: type and value range.
-# Ranges are conservative sanity bounds (the firmware stores values without
-# validation): hours/minutes follow the clock, intervals must be positive,
-# ClapThreshold is an ADC-level threshold, DistanceSet matches the HC-SR04
-# usable range (~400 cm). Calibration constants are unbounded floats.
+# Ranges derived from the firmware sources:
+#  - ClapThreshold is an offset over a running average of a 12-bit ADC reading
+#    (analogReadResolution(12) -> 0-4095).
+#  - KalibrT/KalibrV are DIVISORS of the raw DHT readings - they must be
+#    positive (zero would divide by zero).
+#  - DistanceSet: the HC-SR04 pulseIn timeout of 15 ms caps measurable distance
+#    at ~255 cm and detection requires a value above 1; in inch mode the
+#    physical maximum is ~100.
+#  - CekejOdeslat/CekejMereni feed Ticker timers attached once at boot, so the
+#    firmware applies a change only after a device restart.
+# Note: CekejDetectClap is stored by the firmware but currently unused by the
+# clap-detection logic (it uses a fixed 500 ms window), so it is not offered.
 SETTINGS_KEYS = {
-    "CekejOdeslat": (float, 1, 86400),      # state-report interval (s)
-    "CekejMereni": (float, 0.5, 3600),      # sensor-measure interval (s)
-    "KalibrT": (float, None, None),         # temperature calibration
-    "KalibrV": (float, None, None),         # humidity calibration
-    "ClapThreshold": (int, 1, 1023),        # clap detection level
-    "CekejDetectClap": (int, 10, 10000),    # clap detection delay (ms)
-    "DistanceSet": (int, 1, 400),           # wave-sensor trigger distance
+    "CekejOdeslat": (float, 1, 86400),      # state-report interval (s), needs restart
+    "CekejMereni": (float, 0.5, 3600),      # sensor-measure interval (s), needs restart
+    "KalibrT": (float, 0.01, 100),          # temperature calibration divisor
+    "KalibrV": (float, 0.01, 100),          # humidity calibration divisor
+    "ClapThreshold": (int, 1, 4095),        # clap detection level (12-bit ADC)
+    "DistanceSet": (int, 2, 250),           # wave-sensor trigger distance
     "NightStartHour": (int, 0, 23),
     "NightStartMin": (int, 0, 59),
     "NightEndHour": (int, 0, 23),
@@ -88,6 +90,9 @@ SETTINGS_KEYS = {
     "TempUnit": (("C", "F"), None, None),
     "DistanceUnit": (("cm", "inch"), None, None),
 }
+
+# Keys the firmware only applies after a reboot (Ticker timers attach at boot).
+RESTART_KEYS = ("CekejOdeslat", "CekejMereni")
 
 
 def default_config_path():
@@ -115,8 +120,14 @@ def init_config(path):
         print(f"Config file already exists: {path}")
         print("Edit it in a text editor to change broker or device settings.")
         return
+    # Restrict permissions so other local users cannot read MQTT_PASS
+    # (chmod is a no-op concept on Windows, where profile ACLs apply).
     path.parent.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        os.chmod(path.parent, 0o700)
     path.write_text(CONFIG_TEMPLATE, encoding="utf-8")
+    if os.name != "nt":
+        os.chmod(path, 0o600)
     print(f"Created config file: {path}")
     print("Open it in a text editor and fill in your MQTT broker address, port,")
     print("optional credentials and the device topic (DeskName from config.h).")
@@ -147,6 +158,10 @@ def load_config(config_arg):
 
 
 def make_client(cfg):
+    try:
+        import paho.mqtt.client as mqtt  # imported lazily: 'init'/--help work without it
+    except ImportError:
+        sys.exit("Missing dependency. Install it with: python -m pip install paho-mqtt")
     try:  # paho-mqtt >= 2.0
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     except AttributeError:  # paho-mqtt 1.x
@@ -211,9 +226,12 @@ def status(cfg, timeout):
     """Request settings, wait for BOTH the settings reply and a periodic state
     report (or until timeout) and print one structured JSON object.
 
-    State reports are periodic (CekejOdeslat, default 20 s) and can be delayed
-    up to ~30 s after device boot by the firmware's DB-sync wait, hence the
-    default timeout of 35 s.
+    The settings reply is immediate; state reports repeat every CekejOdeslat
+    seconds (default 20), so the default timeout of 35 s suits a device that is
+    already running. After a fresh boot the firmware first waits for an
+    optional DB sync (started by its first report cycle, timing out after
+    ~30 s), so the first state report can take roughly 60-80 s - use
+    --timeout 90 right after a device restart.
     """
     result = {
         "settings": None,         # reply to {"settings":"get"}
@@ -267,8 +285,9 @@ def status(cfg, timeout):
         result["note"] = (
             f"Settings were received but no periodic state report arrived within "
             f"{timeout}s. State reports repeat every CekejOdeslat seconds "
-            "(default 20) and can be delayed up to ~30 s after device boot; "
-            "re-run with a longer --timeout to capture one."
+            "(default 20); after a fresh device boot the first report can take "
+            "60-80 s because of the firmware's DB-sync wait - re-run with "
+            "--timeout 90 in that case."
         )
     elif result["settings"] is None:
         result["note"] = (
@@ -375,6 +394,11 @@ def main():
     elif args.command == "set":
         value = coerce_setting(args.key, args.value)
         publish(cfg, {"settings": "set", args.key: value})
+        if args.key in RESTART_KEYS:
+            print(
+                f"Note: the firmware applies {args.key} only after a device "
+                "restart (its timers are attached at boot)."
+            )
     elif args.command == "raw":
         try:
             payload = json.loads(args.json)

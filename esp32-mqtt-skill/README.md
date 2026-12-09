@@ -11,6 +11,8 @@ Vladous/ESP32-Mqtt).
 |---|---|
 | `SKILL.md` | Instructions the agent follows |
 | `scripts/mqtt_control.py` | Self-contained, auditable Python CLI that publishes the MQTT messages |
+| `scripts/requirements.txt` | Dependency manifest (`paho-mqtt`) |
+| `LICENSE` | MIT license covering the CLI and the firmware sources |
 | `templates/.env.example` | Reference copy of the configuration template (the CLI creates the real file itself via `init`) |
 | `references/mqtt-protocol.md` | Complete topic & JSON payload reference |
 | `examples/commands.md` | Worked request → command → payload examples |
@@ -27,20 +29,24 @@ Vladous/ESP32-Mqtt).
 
 **Network use:** runtime MQTT communication is limited to the broker you
 configure. Installing `paho-mqtt` requires internet access to PyPI; nothing
-else is downloaded or contacted. No telemetry is sent to the skill author or
-any third-party service – device data flows only into your own broker.
+else is downloaded or contacted. The firmware sends no telemetry to the author
+or any vendor service – device data is published to your own MQTT broker. When
+your AI agent requests status, that data is returned to the agent and processed
+under its provider's privacy terms.
 
 ## Quick start
 
-1. `python scripts/mqtt_control.py init` – creates the per-user config file
+1. `python mqtt_control.py init` (run the script from a temporary copy, as
+   your agent does) – creates the per-user config file
    (`%APPDATA%\esp32-mqtt\.env` on Windows, `~/.config/esp32-mqtt/.env`
-   elsewhere). Edit it with your broker address and device topic.
+   elsewhere, owner-only permissions). Edit it with your broker address and
+   device topic.
 2. Flash the ESP32-Mqtt firmware (downloaded from its GitHub repository) to
    your board; on first boot join its Wi-Fi access point and enter your Wi-Fi
    and broker details in the captive portal. Note the default configuration
    enables only the RGB LED – enable white LEDs/relay in `config.h`.
 3. Ask your agent to "turn on the LED" – or try it yourself:
-   `python scripts/mqtt_control.py rgb on --color 255 0 0`
+   `python mqtt_control.py rgb on --color 255 0 0`
 
 ## Privacy & security
 

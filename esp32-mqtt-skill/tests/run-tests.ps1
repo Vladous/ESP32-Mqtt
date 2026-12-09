@@ -1,0 +1,93 @@
+# Reproducible test suite for the esp32-mqtt-controller skill package.
+# Not part of the ZIP. Requires: python with paho-mqtt installed.
+#
+# Usage:  .\tests\run-tests.ps1            (offline tests only)
+#         .\tests\run-tests.ps1 -Online    (adds broker tests via test.mosquitto.org)
+
+param([switch]$Online)
+
+$ErrorActionPreference = 'Stop'
+$skillDir = Split-Path $PSScriptRoot -Parent
+$failures = 0
+
+function Assert($name, [bool]$cond) {
+    if ($cond) { Write-Host "PASS  $name" }
+    else { Write-Host "FAIL  $name" -ForegroundColor Red; $script:failures++ }
+}
+
+# --- Build the zip and verify its contents -------------------------------
+& (Join-Path $skillDir 'build-skill.ps1') | Out-Host
+$zipPath = Join-Path $skillDir 'esp32-mqtt-controller.zip'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [IO.Compression.ZipFile]::OpenRead($zipPath)
+$names = $zip.Entries.FullName -replace '\\', '/'   # tolerate either separator
+$zip.Dispose()
+
+Assert 'zip: SKILL.md inside top folder' ($names -contains 'esp32-mqtt-controller/SKILL.md')
+Assert 'zip: LICENSE included'            ($names -contains 'esp32-mqtt-controller/LICENSE')
+Assert 'zip: requirements.txt included'   ($names -contains 'esp32-mqtt-controller/scripts/requirements.txt')
+Assert 'zip: no firmware bundled'         (-not ($names -like '*firmware*'))
+Assert 'zip: no real .env'                (-not ($names | Where-Object { $_ -match '/\.env$' }))
+Assert 'zip: no venv/pycache'             (-not ($names -match '\.venv|__pycache__|site-packages'))
+
+# --- Extract to a temp dir and test the CLI ------------------------------
+$t = Join-Path $env:TEMP "esp32-skill-selftest-$(Get-Random)"
+Expand-Archive $zipPath $t
+$script = Join-Path $t 'esp32-mqtt-controller\scripts\mqtt_control.py'
+$cfg = Join-Path $t 'test.env'
+$topic = "esp32mqtt-selftest-$(Get-Random)"
+
+# Native commands write errors to stderr; with EAP=Stop Windows PowerShell
+# would turn redirected stderr into a terminating NativeCommandError.
+$ErrorActionPreference = 'Continue'
+
+python $script --help *> $null
+Assert 'cli: --help works' ($LASTEXITCODE -eq 0)
+
+$out = python $script --config "$t\missing.env" relay on 2>&1
+Assert 'cli: missing config -> helpful error' ($LASTEXITCODE -eq 1 -and "$out" -match 'init')
+
+python $script --config $cfg init | Out-Null
+Assert 'cli: init creates config' (Test-Path $cfg)
+
+@("MQTT_BROKER=test.mosquitto.org", "DEVICE_TOPIC=$topic") | Set-Content $cfg
+
+$out = python $script --config $cfg set NightStartHour 999 2>&1
+Assert 'cli: hour range rejected' ($LASTEXITCODE -eq 1 -and "$out" -match 'out of range')
+$out = python $script --config $cfg set KalibrT 0 2>&1
+Assert 'cli: zero divisor rejected' ($LASTEXITCODE -eq 1)
+$out = python $script --config $cfg set ClapThreshold 4095 2>&1
+if ($Online) { Assert 'cli: ClapThreshold 4095 accepted' ($LASTEXITCODE -eq 0) }
+$out = python $script --config $cfg set CekejDetectClap 100 2>&1
+Assert 'cli: unused key rejected' ($LASTEXITCODE -eq 1 -and "$out" -match 'Unknown setting')
+
+if ($Online) {
+    $out = python $script --config $cfg set CekejOdeslat 60 2>&1 | Out-String
+    Assert 'cli: restart hint printed' ($out -match 'restart')
+
+    # Full status scenario against a fake device
+    $resp = Start-Process python -ArgumentList "$PSScriptRoot\fake_device.py", $topic, 'full' -PassThru -NoNewWindow
+    Start-Sleep 5
+    $json = python $script --config $cfg status --timeout 15 | ConvertFrom-Json
+    Assert 'status full: settings received' ($null -ne $json.settings)
+    Assert 'status full: state received'    ($null -ne $json.state)
+    Assert 'status full: devices decoded'   ("$($json.enabled_devices)" -match 'RGB')
+    Assert 'status full: note is null'      ($null -eq $json.note)
+    Stop-Process -Id $resp.Id -ErrorAction SilentlyContinue
+    Start-Sleep 2
+
+    # Partial status scenario (settings only -> note)
+    $topic2 = "$topic-p"
+    @("MQTT_BROKER=test.mosquitto.org", "DEVICE_TOPIC=$topic2") | Set-Content $cfg
+    $resp = Start-Process python -ArgumentList "$PSScriptRoot\fake_device.py", $topic2, 'partial' -PassThru -NoNewWindow
+    Start-Sleep 5
+    $json = python $script --config $cfg status --timeout 8 | ConvertFrom-Json
+    Assert 'status partial: settings received' ($null -ne $json.settings)
+    Assert 'status partial: state null'        ($null -eq $json.state)
+    Assert 'status partial: note set'          ($null -ne $json.note)
+    Stop-Process -Id $resp.Id -ErrorAction SilentlyContinue
+}
+
+Remove-Item $t -Recurse -Force
+if ($failures -gt 0) { Write-Host "`n$failures test(s) FAILED" -ForegroundColor Red; exit 1 }
+Write-Host "`nAll tests passed." -ForegroundColor Green

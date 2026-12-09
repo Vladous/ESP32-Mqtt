@@ -1,0 +1,2 @@
+# Runtime dependency of scripts/mqtt_control.py
+paho-mqtt>=1.6

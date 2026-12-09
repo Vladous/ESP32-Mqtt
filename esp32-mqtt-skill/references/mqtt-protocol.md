@@ -44,12 +44,20 @@ silently ignored.
 
 ### `settings:set` keys
 
-`CekejOdeslat` (s, state-report interval), `CekejMereni` (s, sensor-measure interval),
-`KalibrT` / `KalibrV` (temperature calibration), `TempUnit` (`"C"`/`"F"`),
-`ClapThreshold`, `CekejDetectClap` (clap detection), `DistanceSet`,
-`DistanceUnit` (`"cm"`/`"inch"`) (wave sensor), `NightKontrolLed`,
+`CekejOdeslat` (s, state-report interval), `CekejMereni` (s, sensor-measure
+interval) – **both are applied only after a device restart** (the firmware's
+Ticker timers attach at boot), `KalibrT` / `KalibrV` (calibration **divisors**
+for the DHT readings – must be positive, zero would divide by zero), `TempUnit`
+(`"C"`/`"F"`), `ClapThreshold` (offset over a running average of a 12-bit ADC
+reading, 0–4095), `DistanceSet` (wave trigger distance; the sensor's 15 ms
+pulse timeout caps measurement at ~255 cm, and detection requires a value
+above 1), `DistanceUnit` (`"cm"`/`"inch"`), `NightKontrolLed`,
 `NightKontrolLedEnable`, `NightStartHour`, `NightStartMin`, `NightEndHour`,
 `NightEndMin` (night mode of the control LEDs).
+
+`CekejDetectClap` is also stored by the firmware but is currently **unused**
+by the clap-detection logic (it uses a fixed 500 ms double-clap window), so
+changing it has no effect.
 
 Keys related to a sensor are accepted only when that sensor is enabled in `config.h`;
 the `{"help":1}` reply lists exactly which keys the device supports.
@@ -79,12 +87,16 @@ current sensor enabled. Only devices enabled in `DeviceType` appear in `devices`
 
 ## Boot behaviour: DB sync
 
-After boot the device publishes a request to `<DEVICE_TOPIC>/db-sync` asking an
-optional external database service to restore its last state, and holds periodic
-state reports until it gets an answer. If nothing answers, it retries up to 6 times
-(every 5 s) and gives up after ~30 s, falling back to local defaults – this is normal
-when no such service exists. Publishing `{"dbSyncDone":1}` to `<DEVICE_TOPIC>` ends
-the wait immediately.
+The DB-sync wait starts with the device's **first report cycle** (~`CekejOdeslat`
+seconds after boot, default 20 s), when it publishes a request to
+`<DEVICE_TOPIC>/db-sync` asking an optional external database service to restore
+its last state. Periodic state reports are held until the sync finishes. If
+nothing answers, it gives up ~30 s after the first request (or after 6 attempts)
+and falls back to local defaults; the first state report then goes out on the
+following cycle. **With default settings the first state report after boot
+therefore arrives roughly 60–80 s after power-on** – this is normal when no DB
+service exists. Publishing `{"dbSyncDone":1}` to `<DEVICE_TOPIC>` ends the wait
+immediately.
 
 ## Connection facts
 

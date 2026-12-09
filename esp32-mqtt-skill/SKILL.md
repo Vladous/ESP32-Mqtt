@@ -16,17 +16,22 @@ over MQTT.
 
 ## How this skill runs (important)
 
-`scripts/mqtt_control.py` is executed from a temporary file and is fully
-self-contained. It does NOT read any other file of this package. Its
-configuration lives in a **persistent per-user file**:
+`scripts/mqtt_control.py` is fully self-contained and does NOT read any other
+file of this package. To execute it, fetch `scripts/mqtt_control.py` from this
+skill, write it **unchanged** to a temporary file and run that file with
+Python, e.g. `python <temp-dir>/mqtt_control.py <subcommand>`; remove the
+temporary file afterwards. **In all commands below, `mqtt_control.py` means
+this temporary copy** – there is no `scripts/` directory on the user's disk.
+
+Its configuration lives in a **persistent per-user file**:
 
 - Windows: `%APPDATA%\esp32-mqtt\.env`
 - Linux/macOS: `$XDG_CONFIG_HOME/esp32-mqtt/.env` (default `~/.config/esp32-mqtt/.env`)
 
-The `init` subcommand creates this file from a built-in template. An alternative
-path can be given with `--config <path>`. Environment variables
-(`MQTT_BROKER`, `MQTT_PORT`, `MQTT_USER`, `MQTT_PASS`, `DEVICE_TOPIC`) override
-the file.
+The `init` subcommand creates this file from a built-in template (with
+owner-only permissions on Linux/macOS). An alternative path can be given with
+`--config <path>`. Environment variables (`MQTT_BROKER`, `MQTT_PORT`,
+`MQTT_USER`, `MQTT_PASS`, `DEVICE_TOPIC`) override the file.
 
 ## Prerequisites (state these to the user before doing anything)
 
@@ -36,14 +41,20 @@ the file.
   connects without MQTT credentials and **without TLS** (plaintext). Only this
   CLI supports credentials; that does not protect the device's connection.
   Never use a public/shared broker; use a private broker on a trusted network.
-- Python 3.9+ and the `paho-mqtt` package. If importing it fails, ask the user
-  for consent and install with `python -m pip install paho-mqtt`.
+- Python 3.9+ and the `paho-mqtt` package (see `scripts/requirements.txt`).
+  The `init` subcommand and `--help` work without it. If importing it fails,
+  ask the user for consent and install with `python -m pip install paho-mqtt`.
+  If pip refuses with an "externally-managed-environment" error (PEP 668,
+  common on Debian/Ubuntu), create a virtual environment in the user's home
+  (e.g. `python3 -m venv ~/.venvs/esp32-mqtt`) and use its `python` for all
+  commands instead.
 - An ESP32 board flashed with the ESP32-Mqtt firmware (see below).
 
 ## Setup instructions for the agent
 
-1. Run `python scripts/mqtt_control.py init`. It prints the config file path.
-   Ask the user to open that file in a text editor and fill in:
+1. Run `python mqtt_control.py init` (the temporary copy, see above). It
+   prints the config file path. Ask the user to open that file in a text
+   editor and fill in:
    - `MQTT_BROKER` / `MQTT_PORT` – their broker address, usually port `1883`
    - `MQTT_USER` / `MQTT_PASS` – only if the broker requires them for this CLI
    - `DEVICE_TOPIC` – the device name configured in the firmware
@@ -87,30 +98,36 @@ Worked request→command examples: `examples/commands.md`.
 
 | Goal | Command |
 |---|---|
-| Create/locate the config file | `python scripts/mqtt_control.py init` |
-| Relay on/off | `python scripts/mqtt_control.py relay on` / `relay off` |
-| White LED on/off | `python scripts/mqtt_control.py led LED1 on` (LED1/LED2/LED3) |
-| White LED brightness | `python scripts/mqtt_control.py led LED1 on --brightness 180` (0–255) |
-| RGB on with color | `python scripts/mqtt_control.py rgb on --color 255 0 128` (each 0–255) |
-| RGB off | `python scripts/mqtt_control.py rgb off` |
-| Read device status | `python scripts/mqtt_control.py status` (waits up to 35 s by default) |
-| Change a setting (validated) | `python scripts/mqtt_control.py set CekejOdeslat 60` |
-| Raw JSON command | `python scripts/mqtt_control.py raw '{"help":1}'` |
+| Create/locate the config file | `python mqtt_control.py init` |
+| Relay on/off | `python mqtt_control.py relay on` / `relay off` |
+| White LED on/off | `python mqtt_control.py led LED1 on` (LED1/LED2/LED3) |
+| White LED brightness | `python mqtt_control.py led LED1 on --brightness 180` (0–255) |
+| RGB on with color | `python mqtt_control.py rgb on --color 255 0 128` (each 0–255) |
+| RGB off | `python mqtt_control.py rgb off` |
+| Read device status | `python mqtt_control.py status` (waits up to 35 s; after a device reboot use `--timeout 90`) |
+| Change a setting (validated) | `python mqtt_control.py set CekejOdeslat 60` |
+| Raw JSON command | `python mqtt_control.py raw '{"help":1}'` |
 
 A device only reacts to targets enabled in its `DeviceType` bitmask; others are
 silently ignored. For settings changes always prefer the `set` subcommand – it
-validates the key, value type AND value range against the firmware whitelist.
-Use `raw` only for the remaining admin/diagnostic payloads (`restart`, `reset`,
-`help`, version reports) listed in `references/mqtt-protocol.md`.
+validates the key, value type AND value range against the firmware whitelist
+(ranges derived from the firmware sources). Interval changes (`CekejOdeslat`,
+`CekejMereni`) are stored immediately but the firmware applies them only after
+a device restart. Use `raw` only for the remaining admin/diagnostic payloads
+(`restart`, `reset`, `help`, version reports) listed in
+`references/mqtt-protocol.md`.
 
 ## Output format (how to respond to the user)
 
 - **A sent command is not a confirmed change.** The script prints that the
   broker accepted the message (QoS 1); that does NOT prove the device executed
-  it. Tell the user the command was *sent*. Only claim the light/relay actually
-  changed after verifying with `status` (the state report must show the new
-  value) – do this verification when the user asks for certainty or when the
-  action matters (e.g. relay switching real appliances).
+  it. Tell the user the command was *sent*. To verify, run `status`: the state
+  report must show the new value. **Note this is the device-reported logical
+  state** – the firmware reports its internal variables and has no physical
+  feedback (it does not measure whether the relay contact actually closed or
+  the LED actually lit). Say "the device reports the relay as ON", not "the
+  pump is definitely running". Verify when the user asks for certainty or when
+  the action matters (e.g. relay switching real appliances).
 - `status` prints one structured JSON object with these fields:
   - `settings` – the device's reply to `{"settings":"get"}` (IP, firmware
     version, configuration, chip temperature) or `null`;
@@ -122,8 +139,10 @@ Use `raw` only for the remaining admin/diagnostic payloads (`restart`, `reset`,
     state report within the timeout) with advice on what to do;
   - `other_messages` – anything else seen on the topic.
   It waits until BOTH settings and a state report arrive, up to `--timeout`
-  (default 35 s – state reports repeat every 20 s by default and can be
-  delayed ~30 s after boot by the firmware's DB-sync wait). Summarize for the
+  (default 35 s – fine for a running device, whose reports repeat every 20 s
+  by default). **After a fresh device boot the first state report can take
+  60–80 s** (the firmware waits for an optional DB sync before reporting);
+  use `--timeout 90` then. Summarize for the
   user as a short bullet list; mention the `note` if present; do not dump raw
   JSON unless asked.
 - On failure (timeout, connection refused): the script prints which step failed

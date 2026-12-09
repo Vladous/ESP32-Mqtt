@@ -12,6 +12,7 @@ $ErrorActionPreference = 'Stop'
 
 $skillName = 'esp32-mqtt-controller'               # must match 'name' in SKILL.md
 $skillDir  = $PSScriptRoot                         # ...\esp32-mqtt-skill
+$repoRoot  = Split-Path $skillDir -Parent          # ...\ESP32-Mqtt (for LICENSE)
 $staging   = Join-Path $skillDir '_staging'
 $pkgRoot   = Join-Path $staging $skillName         # top-level folder inside the zip
 $zipPath   = Join-Path $skillDir "$skillName.zip"
@@ -23,6 +24,7 @@ New-Item -ItemType Directory -Path $pkgRoot | Out-Null
 
 Copy-Item (Join-Path $skillDir 'SKILL.md')   $pkgRoot
 Copy-Item (Join-Path $skillDir 'README.md')  $pkgRoot
+Copy-Item (Join-Path $repoRoot 'LICENSE')    $pkgRoot
 Copy-Item (Join-Path $skillDir 'scripts')    $pkgRoot -Recurse
 Copy-Item (Join-Path $skillDir 'templates')  $pkgRoot -Recurse
 Copy-Item (Join-Path $skillDir 'references') $pkgRoot -Recurse
@@ -54,7 +56,10 @@ if ($leaks) {
 Get-ChildItem (Join-Path $pkgRoot 'scripts') -File | Where-Object Length -gt 20KB |
     ForEach-Object { Write-Warning "$($_.Name) is over 20 KB ($([int]($_.Length/1KB)) KB)" }
 
-Compress-Archive -Path $pkgRoot -DestinationPath $zipPath
+# Zip via .NET so entry names always use forward slashes per the zip spec
+# (Windows PowerShell 5.1's Compress-Archive would write backslashes).
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::CreateFromDirectory($staging, $zipPath)
 Remove-Item $staging -Recurse -Force
 
 $size = (Get-Item $zipPath).Length / 1KB

@@ -31,7 +31,7 @@ open-source ESP32-Mqtt firmware (MIT).
 
 1. Turns lights and relays on/off and dims LEDs (0–255) from natural-language requests
 2. Sets any RGB color on the LED output
-3. Reads live device status and verifies commands actually took effect: states, brightness, color, temperature, humidity, Wi-Fi signal
+3. Reads live device status and verifies the device-reported state after commands: states, brightness, color, temperature, humidity, Wi-Fi signal
 4. Changes device settings safely through a validated whitelist with range checks (reporting interval, units, night mode)
 5. Guides you through building and flashing the open-source ESP32-Mqtt firmware and first-boot setup
 6. Keeps credentials local: broker details stay in a per-user config file, never in the chat
@@ -57,8 +57,8 @@ JSON payloads.
 **How it works:** this skill teaches your agent the complete MQTT protocol of
 the open-source ESP32-Mqtt firmware (MIT licensed). A small, auditable Python
 CLI publishes the commands: on/off and dimming for up to three white LEDs, any
-RGB color, and a relay. A status command reads the device's real state back,
-so the agent can verify a command actually took effect instead of just
+RGB color, and a relay. A status command reads the device-reported state back,
+so the agent can verify a command was accepted by the device instead of just
 assuming it did. Configuration lives in one per-user file created by an init
 command; your broker password never appears in the chat or in command lines.
 
@@ -76,8 +76,12 @@ ESP32-Mqtt firmware, which you download from its public repository (MIT).
 without TLS - use a private broker only. The default firmware configuration
 enables just the RGB LED; white LEDs, the relay and sensors are enabled in
 config.h. Other ESP32 boards than the LOLIN S2 Mini require editing the pin
-mapping. No telemetry is sent to the author or any third party - device data
-flows only into your own broker.
+mapping. Status shows the device-reported logical state; the hardware has no
+physical feedback on outputs (it does not measure the relay contact or light).
+Interval settings are applied by the firmware only after a device restart. The
+firmware sends no telemetry to the author or any vendor service - device data
+is published to your MQTT broker, and status data requested by your AI agent
+is processed under that agent provider's privacy terms.
 ```
 
 ## See it in action (700+ znaků doporučeno)
@@ -95,8 +99,9 @@ Agent:
    Output (shortened): {"enabled_devices": ["RGB"], "state": {"devices":
    [{"device": "RGB", "state": "on", "spectrumRGB": [128, 0, 255]}],
    "signal": -55}}
-3. Replies: "Done and verified - the device reports the RGB strip is ON with
-   color 128/0/255 (purple). Wi-Fi signal is good (-55 dBm)."
+3. Replies: "Sent and verified - the device now reports the RGB strip ON with
+   color 128/0/255 (purple). Wi-Fi signal is good (-55 dBm). Note this is the
+   state the device reports; the hardware has no physical light sensor."
 
 You: "What's the temperature in the workshop?"
 
@@ -133,8 +138,11 @@ Tagy: esp32, mqtt, smart home, iot, lights, relay, home automation, mosquitto.
 
 ## Permissions (kontrola po detekci ze ZIPu)
 
-Očekávané: network (MQTT broker uživatele), shell/python execution, zápis
-jednoho konfiguračního souboru v uživatelském profilu. Nic dalšího.
+Očekávané: shell/python execution; síť (MQTT broker uživatele); čtení a zápis
+jednoho konfiguračního souboru v uživatelském profilu
+(`%APPDATA%\esp32-mqtt\.env` / `~/.config/esp32-mqtt/.env`); čtení proměnných
+prostředí (MQTT_BROKER, MQTT_PORT, MQTT_USER, MQTT_PASS, DEVICE_TOPIC). Nic
+dalšího.
 
 ## Cena a plán monetizace
 
