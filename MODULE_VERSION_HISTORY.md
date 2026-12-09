@@ -83,8 +83,9 @@ Doporuceny format zapisu:
 
 ## mqttHandler (mqttHandler.cpp, mqttHandler.h)
 
-- Aktualni verze: `5.3`
+- Aktualni verze: `5.4`
 - Historie:
+  - `2026-12-09 | 5.4 | Ověření JSON typu pro settings a reset před strcmp; neplatná čísla/null už nemohou předat null ukazatel a shodit callback.`
   - `2026-12-09 | 5.3 | callbackSettingsGet vraci vsechna nocni nastaveni vzdy (ulozene hodnoty vs. aktivace jsou dve ruzne veci), aby sla zmena pres settings:set overit i pri vypnutem nocnim rezimu.`
   - `2026-12-09 | 5.2 | Po MQTT prikazu (callbackDevice) se nastavi PoslatOnOff, takze zarizeni odesle stavovou zpravu okamzite misto cekani na dalsi periodicky cyklus. Sjednoceno s chovanim lokalnich vstupu.`
   - `2026-07-21 | 5.1 | Doplneno chytre vyhlazovani RSSI pri telemetrii a stabilizace signalu bez zmeny topicu nebo payloadu.`

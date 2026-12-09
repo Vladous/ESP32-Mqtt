@@ -34,7 +34,7 @@ silently ignored.
 | Payload | Effect |
 |---|---|
 | `{"settings":"get"}` | Device replies on its topic with IP, hostname, firmware version, configuration and chip temperature |
-| `{"settings":"set","<key>":<value>}` | Change stored settings (persisted in NVS Preferences) |
+| `{"settings":"set","<key>":<value>}` | Change a runtime setting and attempt to persist it in NVS Preferences; no write-result reply is sent |
 | `{"help":1}` | Device replies with the list of supported commands and setting keys |
 | `{"restart":1}` | Reboot the device |
 | `{"reset":"calibre"}` | Reset calibration data |

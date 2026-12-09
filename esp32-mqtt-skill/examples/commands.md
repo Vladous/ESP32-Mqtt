@@ -107,8 +107,9 @@ validates the key against its supported-key list, converts the value type and
 enforces client-side safety ranges derived from the firmware sources (here
 1–86400 s; the firmware itself does not validate). Out-of-range values like
 `set NightStartHour 999` are rejected locally. After publishing, the CLI reads
-the settings back from the device and prints a verification line
-(`confirmed` / `NOT confirmed`), and reminds you that interval changes apply
+the currently reported settings and prints a verification line (`confirmed` /
+`NOT confirmed`). This does not verify that the firmware's NVS write succeeded
+or survived a reboot. The CLI also reminds you that interval changes apply
 only after a device restart.
 
 ## Controlling a second device without editing the config

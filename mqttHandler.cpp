@@ -175,15 +175,20 @@ void callback(char* topic, byte* payload, unsigned int length) {
     }
 
     if (doc.containsKey("settings")) {
-      const char* settingAction = doc["settings"];
+      if (!doc["settings"].is<const char*>()) {
+        return;
+      }
+      const char* settingAction = doc["settings"].as<const char*>();
       if (strcmp(settingAction, "set") == 0) {
         callbackSettingsSet(doc);
       } else if (strcmp(settingAction, "get") == 0) {
         callbackSettingsGet();
       }
     } else if (doc.containsKey("reset")) {
-
-      const char* resetAction = doc["reset"];
+      if (!doc["reset"].is<const char*>()) {
+        return;
+      }
+      const char* resetAction = doc["reset"].as<const char*>();
       if (strcmp(resetAction, "calibre") == 0) {
         resetCalibreData();  
       } else if (strcmp(resetAction, "wifi") == 0) {

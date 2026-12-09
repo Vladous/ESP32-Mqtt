@@ -123,9 +123,11 @@ silently ignored. For settings changes always use the `set` subcommand – it
 validates the key, value type AND value range (client-side safety ranges
 derived from the firmware sources; the firmware itself does not enforce
 ranges), and afterwards reads the settings back from the device to confirm the
-stored value (skip with `--no-verify`; keys of disabled features cannot be
-confirmed). Interval changes (`CekejOdeslat`, `CekejMereni`) are stored
-immediately but applied only after a device restart. `raw` refuses
+currently reported value (skip with `--no-verify`; keys of disabled features
+cannot be confirmed). This read-back does not verify that NVS persistence
+succeeded or survived a reboot. Interval changes (`CekejOdeslat`,
+`CekejMereni`) are written to Preferences but applied only after a device
+restart. `raw` refuses
 `{"settings":"set",...}` payloads – use it only for the remaining
 admin/diagnostic payloads (`restart`, `reset`, `help`, version reports) listed
 in `references/mqtt-protocol.md`.

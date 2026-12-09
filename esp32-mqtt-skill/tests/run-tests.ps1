@@ -66,8 +66,12 @@ $out = python $script --config $cfg set ClapThreshold 4095 2>&1
 Assert 'cli: ClapThreshold 4095 rejected (delta over average)' ($LASTEXITCODE -eq 1)
 $out = python $script --config $cfg set CekejDetectClap 100 2>&1
 Assert 'cli: unused key rejected' ($LASTEXITCODE -eq 1 -and "$out" -match 'Unknown setting')
-# Inner quotes escaped for native-arg passing in Windows PowerShell 5.1.
-$out = python $script --config $cfg raw '{\"settings\":\"set\",\"KalibrT\":0}' 2>&1
+# Windows PowerShell 5.1 and PowerShell 7 serialize native arguments differently.
+$rawPayload = '{"settings":"set","KalibrT":0}'
+if ($PSVersionTable.PSVersion.Major -le 5) {
+    $rawPayload = '{\"settings\":\"set\",\"KalibrT\":0}'
+}
+$out = python $script --config $cfg raw $rawPayload 2>&1
 Assert 'cli: raw settings:set refused' ($LASTEXITCODE -eq 1 -and "$out" -match 'Refusing')
 $out = python $script --config $cfg status --timeout nan 2>&1
 Assert 'cli: nan timeout rejected' ($LASTEXITCODE -eq 1 -and "$out" -match 'positive finite')
@@ -91,9 +95,9 @@ if ($Online) {
     Assert 'status full: devices decoded'   ("$($json.enabled_devices)" -match 'RGB')
     Assert 'status full: note is null'      ($null -eq $json.note)
     $out = python $script --config $cfg set NightStartHour 22 2>&1 | Out-String
-    Assert 'cli: night hour verifies while night mode is off' ($out -match 'NightStartHour = 22 - confirmed')
+    Assert 'cli: night hour verifies while night mode is off' ($out -match 'NightStartHour = 22 - runtime read-back confirmed')
     $out = python $script --config $cfg set NightKontrolLed false 2>&1 | Out-String
-    Assert 'cli: disabled night mode value verifies after disabling' ($out -match 'NightKontrolLed = False - confirmed')
+    Assert 'cli: disabled night mode value verifies after disabling' ($out -match 'NightKontrolLed = False - runtime read-back confirmed')
     $out = python $script --config $cfg rgb on --color 128 0 255 2>&1 | Out-String
     Assert 'cli: control subscribes first and captures immediate state' ($out -match 'State report observed after command' -and $out -match 'spectrumRGB')
     Stop-Process -Id $resp.Id -ErrorAction SilentlyContinue

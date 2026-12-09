@@ -477,7 +477,10 @@ def verify_setting(cfg, key, expected):
     elif key not in reply:
         print(f"Verification: reply lacks {key} (feature disabled?) - NOT confirmed.")
     elif reply[key] == expected or str(reply[key]) == str(expected):
-        print(f"Verification: device now reports {key} = {reply[key]} - confirmed.")
+        print(
+            f"Verification: device currently reports {key} = {reply[key]} - "
+            "runtime read-back confirmed; NVS persistence not verified."
+        )
     else:
         print(f"Verification: device reports {key} = {reply[key]}, "
               f"expected {expected} - NOT confirmed.")
