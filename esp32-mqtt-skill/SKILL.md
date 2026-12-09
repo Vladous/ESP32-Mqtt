@@ -40,7 +40,8 @@ owner-only permissions on Linux/macOS). An alternative path can be given with
 - **The broker must accept anonymous connections from the device**: the firmware
   connects without MQTT credentials and **without TLS** (plaintext). Only this
   CLI supports credentials; that does not protect the device's connection.
-  Never use a public/shared broker; use a private broker on a trusted network.
+  CLI credentials also travel without TLS. Never use a public/shared broker;
+  use a private broker on a trusted network.
 - Python 3.11+ and the `paho-mqtt` package (see `scripts/requirements.txt`).
   The `init`, `check-config` and `--help` commands work without it. If
   importing it fails, ask the user for consent and install with
@@ -81,12 +82,14 @@ owner-only permissions on Linux/macOS). An alternative path can be given with
      `ArduinoJson`, `PubSubClient` (raise `MQTT_MAX_PACKET_SIZE` to 1024 in
      `PubSubClient.h` for payloads over 238 bytes), `WiFiManager`, `DHTesp`
      (only with the DHT sensor).
-  - OTA is disabled unless a private password of at least 16 characters is
+   - OTA is disabled unless a private password of at least 16 characters is
     configured. Copy `ota_secrets.example.h` to `ota_secrets.h`, set the
     password locally, and never commit or share `ota_secrets.h`. Without this
     file the firmware still builds, but Arduino OTA stays off.
-   - On first boot the device opens a WiFiManager captive portal (connect to
-     its Wi-Fi access point). The user enters their Wi-Fi credentials **and
+   - On first boot or after Wi-Fi settings are cleared, the device opens a
+     temporary **open Wi-Fi setup access point** for up to five minutes. Set
+     it up while physically supervising the device; anyone nearby can enter
+     Wi-Fi and broker settings. The user enters their Wi-Fi credentials **and
      the MQTT broker address and port there** – the broker is NOT configured
      in the source code.
 
@@ -182,5 +185,6 @@ in `references/mqtt-protocol.md`.
 - Change settings only through the `set` subcommand (supported-key list, typed
   and range-checked values, read-back confirmation); `raw` refuses
   `settings:set` payloads by design.
-- The only file this skill writes is its own config file at the documented
-  per-user location; do not modify any other system configuration.
+- The CLI persists only its own config file at the documented per-user
+  location. The host may also stage and remove a temporary copy of the script
+  for execution; do not modify any other system configuration.

@@ -41,7 +41,7 @@ open-source ESP32-Mqtt firmware (MIT).
 | Who | What they get | A request to try |
 |---|---|---|
 | Smart-home tinkerers | Voice-of-agent control of DIY ESP32 lights without any cloud | "Turn the workshop RGB strip blue" |
-| Home-lab owners | A safe CLI bridge between their agent and a private Mosquitto broker | "Is the grow-light relay on right now?" |
+| Home-lab owners | A local CLI bridge between their agent and a private Mosquitto broker | "Is the grow-light relay on right now?" |
 | ESP32 beginners | A guided path from bare board to agent-controlled device | "Help me flash and configure my ESP32 light" |
 
 ## Description (Markdown, „About this skill“)
@@ -75,7 +75,10 @@ paho-mqtt package. A LOLIN S2 Mini (ESP32-S2) board flashed with the
 ESP32-Mqtt firmware, which you download from its public repository (MIT).
 
 **Known limitations:** the firmware connects to the broker anonymously and
-without TLS - use a private broker only. Arduino OTA is disabled by default;
+without TLS; optional CLI broker credentials are also sent without TLS. Use a
+private, trusted network only. Initial Wi-Fi provisioning opens an access
+point for up to five minutes; supervise setup because anyone nearby can enter
+Wi-Fi and broker settings. Arduino OTA is disabled by default;
 enabling it requires a private password of at least 16 characters in a local,
 git-ignored file. The default firmware configuration
 enables just the RGB LED; white LEDs, the relay and sensors are enabled in
@@ -88,7 +91,7 @@ is published to your MQTT broker, and status data requested by your AI agent
 is processed under that agent provider's privacy terms.
 ```
 
-## See it in action (700+ znaků doporučeno)
+## See it in action (replace this illustrative output with a real device run)
 
 ```
 You: "Make the RGB strip purple, and make sure it really happened."
@@ -145,6 +148,7 @@ Tagy: esp32, mqtt, smart home, iot, lights, relay, home automation, mosquitto.
 
 Očekávané: shell/python execution; síť při instalaci závislosti (PyPI a jeho
 distribuční servery), síť při běžném provozu pouze k MQTT brokeru uživatele;
+dočasný zápis kopie skriptu při spuštění agentem;
 čtení a zápis
 jednoho konfiguračního souboru v uživatelském profilu
 (`%APPDATA%\esp32-mqtt\.env` / `~/.config/esp32-mqtt/.env`); čtení proměnných

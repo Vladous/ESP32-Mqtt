@@ -252,22 +252,11 @@ def subscribe_ready(client, topic):
 
 def control_and_observe(cfg, payload, wait_seconds=8):
     """Subscribe before sending; extend the observation window for boot/DB sync."""
-    observed = {"state": None}
-    observed["settings"] = None
+    observed = {"state": None, "settings": None}
     sent_at = [None]
 
     def on_message(_client, _userdata, msg, *_args):
-        if sent_at[0] is None or time.monotonic() < sent_at[0]:
-            return
-        try:
-            doc = json.loads(msg.payload)
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            return
-        if classify_message(doc) == "state":
-            if sent_at[0] is not None and time.monotonic() >= sent_at[0]:
-                observed["state"] = doc
-        elif classify_message(doc) == "settings":
-            observed["settings"] = doc
+        record_control_message(observed, sent_at, msg.payload)
 
     client = make_client(cfg)
     client.on_message = on_message
@@ -325,6 +314,21 @@ def classify_message(doc):
     if "device" in doc and "state" in doc:
         return "command"   # control command from another controller
     return "other"
+
+
+def record_control_message(observed, sent_at, payload, received_at=None):
+    """Capture settings before publish, but only accept state after publish."""
+    try:
+        doc = json.loads(payload)
+    except (json.JSONDecodeError, UnicodeDecodeError, TypeError):
+        return
+    kind = classify_message(doc)
+    if kind == "settings":
+        observed["settings"] = doc
+    elif kind == "state" and sent_at[0] is not None:
+        now = time.monotonic() if received_at is None else received_at
+        if now >= sent_at[0]:
+            observed["state"] = doc
 
 
 def status(cfg, timeout):

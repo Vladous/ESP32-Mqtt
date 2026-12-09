@@ -55,7 +55,10 @@ under its provider's privacy terms.
 - Runtime network traffic is MQTT to the broker **you** configure – nothing else.
 - MQTT traffic is **not encrypted** (no TLS) and the device connects
   anonymously: run this only on a private, trusted network and do not send
-  sensitive data over it.
+  sensitive data over it. CLI broker credentials also travel without TLS.
+- Initial setup uses an open Wi-Fi access point for up to five minutes. Only
+  provision the device while physically supervising it; anyone nearby can
+  enter Wi-Fi and broker settings.
 - Arduino OTA is disabled by default; enabling it requires a private password
   of at least 16 characters in the local, git-ignored `ota_secrets.h` file.
 - Destructive actions (restart, factory reset) require your explicit
