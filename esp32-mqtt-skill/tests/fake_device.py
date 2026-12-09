@@ -6,8 +6,8 @@ Usage: python fake_device.py <topic> <full|partial|boot> [broker]
             a periodic-style state report
   partial - replies with the settings reply only (tests the 'note' path)
   boot    - holds the first state report for 27 s (short report interval plus
-            simulated DB-sync retry/fallback); timing simulation only, not the
-            firmware's actual DB-sync protocol
+            firmware DB-sync retry/fallback protocol and emits its real
+            request/result payload shapes; timing is accelerated to 1 s cycles
 """
 import json
 import sys
@@ -41,6 +41,7 @@ STATE_REPORT = {
     "signal": -55,
 }
 boot_report_pending = MODE == "boot"
+boot_started = False
 
 
 def publish_delayed_state(client, delay):
@@ -51,6 +52,48 @@ def publish_delayed_state(client, delay):
     threading.Timer(delay, send).start()
 
 
+def run_boot_db_sync(client):
+    """Model one-second firmware report cycles and its real DB-sync messages."""
+    started = time.monotonic()
+    last_request = None
+    retries = 0
+    while True:
+        time.sleep(1)
+        now = time.monotonic()
+        if retries < 6 and (last_request is None or now - last_request >= 5):
+            request = {
+                "device": TOPIC,
+                "action": "dbSyncRequest",
+                "message": "Zarizeni nacist hodnoty z DB",
+                "replyTopic": TOPIC,
+            }
+            client.publish(TOPIC + "/db-sync", json.dumps(request))
+            last_request = now
+            retries += 1
+        if now - started >= 30:
+            status = "timeout"
+            reason = "DB sync timeout, odpoved neprisla."
+        elif retries >= 6:
+            status = "noResponse"
+            reason = "DB sync bez odpovedi po max poctu pokusu."
+        else:
+            continue
+
+        result = {
+            "device": TOPIC,
+            "action": "dbSyncResult",
+            "status": status,
+            "reason": reason,
+            "fallback": "localDefault",
+            "brightness": "NaN",
+            "note": "Vim o tobe, ale nic pro tebe nemam.",
+        }
+        client.publish(TOPIC, json.dumps(result))
+        time.sleep(1)  # next Ticker cycle releases the deferred state report
+        client.publish(TOPIC, json.dumps(STATE_REPORT))
+        return
+
+
 def on_message(client, _userdata, msg, *_args):
     try:
         doc = json.loads(msg.payload)
@@ -58,14 +101,31 @@ def on_message(client, _userdata, msg, *_args):
         return
     if not isinstance(doc, dict):
         return
+    if msg.topic == TOPIC + "/db-sync":
+        return  # no database responder: firmware retries, then falls back
     if doc.get("settings") == "get":
-        client.publish(TOPIC, json.dumps(SETTINGS_REPLY))
-        if MODE in ("full", "boot"):
-            publish_delayed_state(client, 27 if MODE == "boot" else 2)
+        reply = dict(SETTINGS_REPLY)
+        if "requestId" in doc:
+            reply["requestId"] = doc["requestId"]
+        client.publish(TOPIC, json.dumps(reply))
+        if MODE == "full":
+            publish_delayed_state(client, 2)
+        elif MODE == "boot":
+            global boot_started
+            if not boot_started:
+                boot_started = True
+                threading.Thread(target=run_boot_db_sync, args=(client,), daemon=True).start()
     elif doc.get("settings") == "set":
-        for key in SETTINGS_REPLY:
-            if key in doc:
-                SETTINGS_REPLY[key] = doc[key]
+        changed = [key for key in SETTINGS_REPLY if key in doc]
+        for key in changed:
+            SETTINGS_REPLY[key] = doc[key]
+        if "requestId" in doc:
+            client.publish(TOPIC, json.dumps({
+                "settingsWrite": "setResult",
+                "requestId": doc["requestId"],
+                "nvsVerified": True,
+                "checked": {key: True for key in changed},
+            }))
     elif doc.get("device") in ("RGB", "RELAY", "LED1", "LED2", "LED3"):
         # Firmware 5.2 behavior: control command triggers an immediate state report.
         STATE_REPORT["devices"] = [
@@ -86,6 +146,7 @@ except AttributeError:
 c.on_message = on_message
 c.connect(BROKER, 1883, 30)
 c.subscribe(TOPIC)
+c.subscribe(TOPIC + "/db-sync")
 print("responder ready", flush=True)
 c.loop_start()
 time.sleep(45)

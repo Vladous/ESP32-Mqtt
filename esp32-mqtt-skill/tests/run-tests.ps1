@@ -41,7 +41,8 @@ $cfg = Join-Path $t 'test.env'
 $topic = "esp32mqtt-selftest-$(Get-Random)"
 
 $unitOut = python (Join-Path $PSScriptRoot 'test_cli_unit.py') 2>&1 | Out-String
-Assert 'cli unit: DB-sync wait timing bounds' ($LASTEXITCODE -eq 0 -and $unitOut -match 'PASS')
+Assert 'cli: executable logic estimate below 20 KiB' ($LASTEXITCODE -eq 0 -and $unitOut -match 'PASS  cli logic estimate: \d+ bytes \(<20 KiB\)')
+Assert 'cli unit: delayed DB-sync state and correlated NVS verification' ($LASTEXITCODE -eq 0 -and $unitOut -match 'PASS  cli unit: delayed DB-sync state')
 
 # Native commands write errors to stderr; with EAP=Stop Windows PowerShell
 # would turn redirected stderr into a terminating NativeCommandError.
@@ -95,16 +96,16 @@ if ($Online) {
     Assert 'status full: devices decoded'   ("$($json.enabled_devices)" -match 'RGB')
     Assert 'status full: note is null'      ($null -eq $json.note)
     $out = python $script --config $cfg set NightStartHour 22 2>&1 | Out-String
-    Assert 'cli: night hour verifies while night mode is off' ($out -match 'NightStartHour = 22 - runtime read-back confirmed')
+    Assert 'cli: night hour verifies in NVS and runtime while night mode is off' ($out -match 'NightStartHour = 22 - runtime and NVS read-back confirmed')
     $out = python $script --config $cfg set NightKontrolLed false 2>&1 | Out-String
-    Assert 'cli: disabled night mode value verifies after disabling' ($out -match 'NightKontrolLed = False - runtime read-back confirmed')
+    Assert 'cli: disabled night mode value verifies in NVS and runtime' ($out -match 'NightKontrolLed = False - runtime and NVS read-back confirmed')
     $out = python $script --config $cfg rgb on --color 128 0 255 2>&1 | Out-String
     Assert 'cli: control subscribes first and captures immediate state' ($out -match 'State report observed after command' -and $out -match 'spectrumRGB')
     Stop-Process -Id $resp.Id -ErrorAction SilentlyContinue
     Start-Sleep 2
 
-    # Deferred state simulates the short-interval DB-sync retry/fallback window;
-    # the fake does not implement the firmware's actual db-sync MQTT protocol.
+    # The fake emits firmware-shaped DB-sync request/fallback messages and
+    # accelerates report cycles; the production gate itself has a C++ host test.
     $topicBoot = "$topic-boot"
     @("MQTT_BROKER=test.mosquitto.org", "DEVICE_TOPIC=$topicBoot") | Set-Content $cfg
     $resp = Start-Process python -ArgumentList "$PSScriptRoot\fake_device.py", $topicBoot, 'boot' -PassThru -NoNewWindow

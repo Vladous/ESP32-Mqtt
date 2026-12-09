@@ -1,24 +1,5 @@
 #!/usr/bin/env python3
-"""CLI for controlling ESP32-Mqtt devices over MQTT.
-
-Self-contained: needs Python 3.11+ and 'paho-mqtt'
-(python -m pip install paho-mqtt); init/check-config/--help work without it.
-
-Config lives in a persistent per-user file (the script itself may run from a
-temp location): %APPDATA%\\esp32-mqtt\\.env on Windows, else
-$XDG_CONFIG_HOME/esp32-mqtt/.env (default ~/.config/esp32-mqtt/.env).
-'init' creates it with owner-only permissions; edit it in a text editor, never
-pass the password as a command-line argument. Env vars (MQTT_BROKER,
-MQTT_PORT, MQTT_USER, MQTT_PASS, DEVICE_TOPIC) override the file; --config
-points to an alternative file. Credentials are never printed.
-
-Network access: ONLY the user-configured MQTT broker; nothing else, nothing
-downloaded at runtime. The CLI supports broker auth (MQTT_USER/MQTT_PASS), but
-the ESP32-Mqtt firmware connects anonymously and without TLS - use a private
-broker on a trusted network only.
-
-Subcommands: init, check-config, led, rgb, relay, status, set, raw.
-"""
+"""Control ESP32-Mqtt devices over the configured MQTT broker."""
 
 import argparse
 import json
@@ -28,7 +9,6 @@ import threading
 import time
 from pathlib import Path
 
-# Template written by 'init' (embedded: the script cannot read package files).
 CONFIG_TEMPLATE = """\
 # ESP32-Mqtt controller configuration (CLI side).
 # The ESP32 firmware has its own broker setting (captive portal) and connects
@@ -42,7 +22,6 @@ MQTT_PASS=
 DEVICE_TOPIC=Svetlo_05
 """
 
-# DeviceType bitmask used by the firmware (config.h)
 DEVICE_BITS = [
     (0x01, "LED1"),
     (0x02, "LED2"),
@@ -51,14 +30,7 @@ DEVICE_BITS = [
     (0x10, "RELAY"),
 ]
 
-# settings:set keys with CLIENT-SIDE safety ranges derived from the firmware
-# sources (the firmware stores values WITHOUT validation): ClapThreshold is a
-# delta over a 12-bit ADC running average (4095 could never trigger, so max
-# 4094); KalibrT/KalibrV divide raw DHT readings (must be positive);
-# DistanceSet is capped by the HC-SR04 15 ms pulse timeout (~255 cm; in inch
-# mode values above ~100 are unreachable - the CLI warns); CekejOdeslat and
-# CekejMereni feed boot-attached Ticker timers, applied after restart only.
-# CekejDetectClap is stored but unused by the firmware (fixed 500 ms window).
+# Client-only ranges; firmware settings are not range-validated.
 SETTINGS_KEYS = {
     "CekejOdeslat": (float, 1, 86400),      # state-report interval (s), needs restart
     "CekejMereni": (float, 0.5, 3600),      # sensor-measure interval (s), needs restart
@@ -76,7 +48,6 @@ SETTINGS_KEYS = {
     "DistanceUnit": (("cm", "inch"), None, None),
 }
 
-# Keys the firmware applies only after a reboot (Ticker timers).
 RESTART_KEYS = ("CekejOdeslat", "CekejMereni")
 DB_SYNC_TIMEOUT_SECONDS = 30
 STATE_WAIT_SAFETY_SECONDS = 10
@@ -84,7 +55,7 @@ MAX_STATE_WAIT_SECONDS = 300
 
 
 def state_wait_window(cycle_seconds, minimum=8):
-    """Bound the wait for DB-sync-deferred state using firmware timing constants."""
+    """Bound the wait for state deferred during boot DB sync."""
     try:
         cycle = float(cycle_seconds or 0)
     except (TypeError, ValueError):
@@ -104,7 +75,7 @@ def default_config_path():
 
 
 def read_env_file(path):
-    """Parse a simple KEY=VALUE file (comments/blank lines ignored)."""
+    """Parse KEY=VALUE settings."""
     values = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
@@ -121,14 +92,12 @@ def init_config(path):
         print("Edit it in a text editor to change settings.")
         _fix_perms(path)
         return
-    # Restrict permissions so other local users cannot read MQTT_PASS. Only a
-    # directory this script just created is chmod-ed - never a pre-existing
-    # parent given via --config (e.g. /tmp).
+    # Never chmod a pre-existing parent supplied through --config.
     created_dir = not path.parent.exists()
     path.parent.mkdir(parents=True, exist_ok=True)
     if created_dir and os.name != "nt":
         os.chmod(path.parent, 0o700)
-    # Create atomically with owner-only permissions (no 644 window).
+    # O_EXCL and mode 600 avoid a world-readable creation window.
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(CONFIG_TEMPLATE)
@@ -138,7 +107,7 @@ def init_config(path):
 
 
 def _fix_perms(path):
-    """Tighten permissions of an existing config file (POSIX only)."""
+    """Tighten POSIX config permissions."""
     if os.name == "nt":
         return
     if path.stat().st_mode & 0o077:
@@ -149,7 +118,7 @@ def _fix_perms(path):
 
 
 def check_config(path):
-    """Validate the config file (never prints the password)."""
+    """Validate config without printing its password."""
     print(f"Config file: {path}")
     if not path.is_file():
         sys.exit("Missing. Run 'init' to create it.")
@@ -176,7 +145,6 @@ def load_config(config_arg):
     path = Path(config_arg) if config_arg else default_config_path()
     file_values = read_env_file(path) if path.is_file() else {}
 
-    # Env vars take precedence over the config file.
     def get(key, default=""):
         return os.environ.get(key) or file_values.get(key) or default
 
@@ -239,7 +207,7 @@ def publish(cfg, payload):
 
 
 def subscribe_ready(client, topic):
-    """Start the network loop and wait until the broker confirms subscription."""
+    """Start the loop and wait for SUBACK."""
     subscribed = threading.Event()
     client.on_subscribe = lambda *_args: subscribed.set()
     client.loop_start()
@@ -251,7 +219,7 @@ def subscribe_ready(client, topic):
 
 
 def control_and_observe(cfg, payload, wait_seconds=8):
-    """Subscribe before sending; extend the observation window for boot/DB sync."""
+    """Subscribe before sending and allow time for boot DB sync."""
     observed = {"state": None, "settings": None}
     sent_at = [None]
 
@@ -261,8 +229,7 @@ def control_and_observe(cfg, payload, wait_seconds=8):
     client = make_client(cfg)
     client.on_message = on_message
     subscribe_ready(client, cfg["topic"])
-    # Learn the device's report interval before issuing the command. During the
-    # firmware's boot DB-sync wait, its immediate state report is deferred too.
+    # Learn the device's reporting interval before sending.
     client.publish(cfg["topic"], json.dumps({"settings": "get"}), qos=1)
     settings_deadline = time.monotonic() + 3
     while observed["settings"] is None and time.monotonic() < settings_deadline:
@@ -293,7 +260,7 @@ def control_and_observe(cfg, payload, wait_seconds=8):
 
 
 def decode_device_list(bitmask):
-    """Translate the DeviceType bitmask into device names."""
+    """Translate a DeviceType bitmask."""
     try:
         mask = int(bitmask)
     except (TypeError, ValueError):
@@ -302,9 +269,11 @@ def decode_device_list(bitmask):
 
 
 def classify_message(doc):
-    """Classify a JSON message seen on the device topic."""
+    """Classify a device-topic JSON message."""
     if not isinstance(doc, dict):
         return "other"
+    if doc.get("settingsWrite") == "setResult":
+        return "settingsWrite"
     if doc.get("settings") in ("get", "set"):
         return "request"   # our own (or another controller's) request
     if "deviceList" in doc or "ip" in doc or "Verze" in doc:
@@ -317,7 +286,7 @@ def classify_message(doc):
 
 
 def record_control_message(observed, sent_at, payload, received_at=None):
-    """Capture settings before publish, but only accept state after publish."""
+    """Capture settings and only accept post-publish state."""
     try:
         doc = json.loads(payload)
     except (json.JSONDecodeError, UnicodeDecodeError, TypeError):
@@ -332,17 +301,7 @@ def record_control_message(observed, sent_at, payload, received_at=None):
 
 
 def status(cfg, timeout):
-    """Request settings, wait for BOTH the settings reply and a state report
-    (or until timeout) and print one structured JSON object.
-
-    The settings reply is immediate. State reports repeat every CekejOdeslat
-    seconds and, from firmware 5.2, also follow each MQTT command. After a
-    fresh boot the first report is deferred by DB-sync retries (~60 s at the
-    default 20 s interval). Once the reply reveals CekejOdeslat, the wait
-    extends to cover the firmware's 30-second DB-sync timeout, up to two
-    report cycles, and 10 seconds of margin (capped at 300 s). The user timeout
-    is a minimum, not a way to bypass the hard 300-second safety limit.
-    """
+    """Request settings and wait for state, including the boot DB-sync window."""
     result = {
         "settings": None,         # reply to {"settings":"get"}
         "enabled_devices": None,  # from settings.deviceList
@@ -366,7 +325,6 @@ def status(cfg, timeout):
             result["state"] = doc
         elif kind in ("other", "command"):
             result["other_messages"].append(doc)
-        # "request" messages (our own publish) are ignored
 
     client = make_client(cfg)
     client.on_message = on_message
@@ -381,7 +339,6 @@ def status(cfg, timeout):
         if result["settings"] is not None and result["state"] is not None:
             break
         if result["settings"] is not None and not extended:
-            # DB-sync timeout/retry resolution is checked only on report cycles.
             extended = True
             try:
                 cycle = float(result["settings"].get("CekejOdeslat") or 0)
@@ -419,9 +376,7 @@ def status(cfg, timeout):
 
 
 def coerce_setting(key, value):
-    """Validate key against the CLI's supported-key list, convert the value
-    type and enforce the client-side safety range (the firmware does not
-    enforce ranges itself)."""
+    """Validate a setting key, type, and client-side safety range."""
     if key not in SETTINGS_KEYS:
         valid = ", ".join(sorted(SETTINGS_KEYS))
         sys.exit(f"Unknown setting '{key}'. Supported keys: {valid}")
@@ -449,41 +404,67 @@ def coerce_setting(key, value):
 
 
 def verify_setting(cfg, key, expected):
-    """Read settings back after 'set' (the firmware sends no confirmation and
-    its reply only includes keys of enabled features)."""
-    reply = {}
+    """Require correlated NVS and runtime read-backs after a setting change."""
+    request_id = time.monotonic_ns()
+    replies = {"write": None, "settings": None, "settingsRequestId": None}
 
     def on_message(_client, _userdata, msg, *_args):
         try:
             doc = json.loads(msg.payload)
         except json.JSONDecodeError:
             return
-        if classify_message(doc) == "settings":
-            reply.update(doc)
+        kind = classify_message(doc)
+        if kind == "settingsWrite" and doc.get("requestId") == request_id:
+            replies["write"] = doc
+        elif (kind == "settings"
+              and doc.get("requestId") == replies["settingsRequestId"]):
+            replies["settings"] = doc
 
     client = make_client(cfg)
     client.on_message = on_message
-    client.subscribe(cfg["topic"], qos=1)
-    client.loop_start()
-    client.publish(cfg["topic"], json.dumps({"settings": "get"}), qos=1)
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline and not reply:
-        time.sleep(0.1)
-    client.loop_stop()
-    client.disconnect()
+    try:
+        subscribe_ready(client, cfg["topic"])
+        payload = {"settings": "set", key: expected, "requestId": request_id}
+        info = client.publish(cfg["topic"], json.dumps(payload), qos=1)
+        info.wait_for_publish(timeout=10)
+        if not info.is_published():
+            print("Verification: settings command was not delivered - NOT confirmed.")
+            return False
+        print(f"Command sent to topic '{cfg['topic']}': {json.dumps(payload)}")
+        print("Broker confirmed delivery (QoS 1); waiting for NVS read-back.")
 
-    if not reply:
-        print("Verification: no settings reply in 10 s - NOT confirmed.")
-    elif key not in reply:
-        print(f"Verification: reply lacks {key} (feature disabled?) - NOT confirmed.")
-    elif reply[key] == expected or str(reply[key]) == str(expected):
-        print(
-            f"Verification: device currently reports {key} = {reply[key]} - "
-            "runtime read-back confirmed; NVS persistence not verified."
-        )
-    else:
-        print(f"Verification: device reports {key} = {reply[key]}, "
-              f"expected {expected} - NOT confirmed.")
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and replies["write"] is None:
+            time.sleep(0.05)
+        write_reply = replies["write"]
+        if write_reply is None:
+            print("Verification: no correlated NVS read-back in 10 s - NOT confirmed.")
+            return False
+        if (not write_reply.get("nvsVerified")
+                or write_reply.get("checked", {}).get(key) is not True):
+            print(f"Verification: NVS write/read-back failed for {key} - NOT confirmed.")
+            return False
+
+        replies["settingsRequestId"] = time.monotonic_ns()
+        client.publish(cfg["topic"], json.dumps({
+            "settings": "get", "requestId": replies["settingsRequestId"]
+        }), qos=1)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and replies["settings"] is None:
+            time.sleep(0.05)
+        reply = replies["settings"]
+        if reply is None or key not in reply:
+            print(f"Verification: NVS read-back passed, runtime reply lacks {key} - NOT confirmed.")
+            return False
+        if reply[key] != expected and str(reply[key]) != str(expected):
+            print(f"Verification: NVS read-back passed, runtime {key} is {reply[key]}, "
+                  f"expected {expected} - NOT confirmed.")
+            return False
+        print(f"Verification: {key} = {reply[key]} - runtime and NVS read-back confirmed.")
+        return True
+    finally:
+        client.loop_stop()
+        client.disconnect()
 
 
 def main():
@@ -562,18 +543,18 @@ def main():
         if args.key == "DistanceSet" and value > 100:
             print("Warning: in 'inch' mode values above ~100 exceed the "
                   "sensor's range (~255 cm).")
-        publish(cfg, {"settings": "set", args.key: value})
+        if args.no_verify:
+            publish(cfg, {"settings": "set", args.key: value})
+        elif not verify_setting(cfg, args.key, value):
+            sys.exit(1)
         if args.key in RESTART_KEYS:
             print(f"Note: the firmware applies {args.key} only after a device restart.")
-        if not args.no_verify:
-            verify_setting(cfg, args.key, value)
     elif args.command == "raw":
         try:
             payload = json.loads(args.json)
         except json.JSONDecodeError as exc:
             sys.exit(f"Invalid JSON payload: {exc}")
-        # 'raw' must not bypass the validated 'set' path (the firmware itself
-        # stores settings without range checks).
+        # Keep raw MQTT from bypassing the validated settings path.
         if isinstance(payload, dict) and payload.get("settings") == "set":
             sys.exit("Refusing raw settings:set - use the validated 'set' subcommand.")
         publish(cfg, payload)

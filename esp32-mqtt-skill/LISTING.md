@@ -71,14 +71,14 @@ payloads, no accidental misconfiguration.
 
 **Requirements:** your own MQTT broker (e.g. Mosquitto) on a private, trusted
 network; it must accept anonymous device connections. Python 3.11+ with the
-paho-mqtt package. A LOLIN S2 Mini (ESP32-S2) board flashed with the
-ESP32-Mqtt firmware, which you download from its public repository (MIT).
+paho-mqtt package. A LOLIN S2 Mini (ESP32-S2) board flashed with ESP32-Mqtt
+firmware 5.5 or newer, which you download from its public repository (MIT).
 
 **Known limitations:** the firmware connects to the broker anonymously and
 without TLS; optional CLI broker credentials are also sent without TLS. Use a
-private, trusted network only. Initial Wi-Fi provisioning opens an access
-point for up to five minutes; supervise setup because anyone nearby can enter
-Wi-Fi and broker settings. Arduino OTA is disabled by default;
+private, trusted network only. Initial Wi-Fi provisioning uses WPA2 and a
+fresh random 16-character password printed only to the USB serial console; it
+is valid for up to five minutes. Arduino OTA is disabled by default;
 enabling it requires a private password of at least 16 characters in a local,
 git-ignored file. The default firmware configuration
 enables just the RGB LED; white LEDs, the relay and sensors are enabled in

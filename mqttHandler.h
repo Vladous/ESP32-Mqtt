@@ -7,7 +7,7 @@
 #include "config.h"
 #include <Preferences.h>
 
-inline constexpr const char* MODULE_VERSION_MQTT_HANDLER = "5.4";
+inline constexpr const char* MODULE_VERSION_MQTT_HANDLER = "5.5";
 
 // Deklarace externích konstant
 extern const char* PREF_NAMESPACE;
@@ -39,7 +39,7 @@ extern volatile float PwrAmp;
 // Funkce
 void callback(char* topic, byte* payload, unsigned int length);
 void callbackSettingsSet(JsonDocument& doc);
-void callbackSettingsGet();
+void callbackSettingsGet(JsonDocument& requestDoc);
 void callbackDevice(JsonDocument& doc);
 void Poslat();
 void Poslat(String from);

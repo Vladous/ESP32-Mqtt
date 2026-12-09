@@ -83,8 +83,9 @@ Doporuceny format zapisu:
 
 ## mqttHandler (mqttHandler.cpp, mqttHandler.h)
 
-- Aktualni verze: `5.4`
+- Aktualni verze: `5.5`
 - Historie:
+  - `2026-12-09 | 5.5 | settings:set potvrzuje nenulový výsledek Preferences.put, poté znovuotevře NVS a ověří uloženou hodnotu; DB-sync stavový automat je vyčleněný pro testování a používá se přímo firmwarem.`
   - `2026-12-09 | 5.4 | Ověření JSON typu pro settings a reset před strcmp; neplatná čísla/null už nemohou předat null ukazatel a shodit callback.`
   - `2026-12-09 | 5.3 | callbackSettingsGet vraci vsechna nocni nastaveni vzdy (ulozene hodnoty vs. aktivace jsou dve ruzne veci), aby sla zmena pres settings:set overit i pri vypnutem nocnim rezimu.`
   - `2026-12-09 | 5.2 | Po MQTT prikazu (callbackDevice) se nastavi PoslatOnOff, takze zarizeni odesle stavovou zpravu okamzite misto cekani na dalsi periodicky cyklus. Sjednoceno s chovanim lokalnich vstupu.`
@@ -127,8 +128,9 @@ Doporuceny format zapisu:
 
 ## wifiManagerHandler (wifiManagerHandler.cpp, wifiManagerHandler.h)
 
-- Aktualni verze: `5.1`
+- Aktualni verze: `5.2`
 - Historie:
+  - `2026-12-09 | 5.2 | Wi-Fi provisioning AP už není otevřený: pro každé spuštění portálu se vytvoří náhodné 16znakové heslo z ESP32 RNG a zobrazí se pouze na USB sériové konzoli.`
   - `2026-09-05 | 5.1 | WiFiManager se spousti pouze pri chybejicich ulozenych credentials; docasny vypadek routeru se resi opakovanym pripojovanim.`
   - `2026-07-14 | 5.0 | Aktualni stav dle MODULE_VERSION_WIFI_MANAGER.`
   - `2026-07-08 | 5.0 | Oprava pripadu vypadku energie (git commit 41f0f39, 4.9 -> 5.0).`

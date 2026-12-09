@@ -102,15 +102,15 @@ python mqtt_control.py status
 python mqtt_control.py set CekejOdeslat 60
 ```
 
-Published: `{"settings": "set", "CekejOdeslat": 60.0}` – the `set` subcommand
+The CLI publishes `{"settings":"set","CekejOdeslat":60.0,"requestId":42}` – the `set` subcommand
 validates the key against its supported-key list, converts the value type and
 enforces client-side safety ranges derived from the firmware sources (here
 1–86400 s; the firmware itself does not validate). Out-of-range values like
-`set NightStartHour 999` are rejected locally. After publishing, the CLI reads
-the currently reported settings and prints a verification line (`confirmed` /
-`NOT confirmed`). This does not verify that the firmware's NVS write succeeded
-or survived a reboot. The CLI also reminds you that interval changes apply
-only after a device restart.
+`set NightStartHour 999` are rejected locally. After publishing, the CLI waits
+for a correlated firmware reply that reopens NVS and reads the value back,
+then reads the runtime settings. It confirms both read-backs; a physical reboot
+test is still needed to verify survival across power loss. Interval changes
+apply only after a device restart.
 
 ## Controlling a second device without editing the config
 

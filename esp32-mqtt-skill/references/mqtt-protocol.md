@@ -33,14 +33,20 @@ silently ignored.
 
 | Payload | Effect |
 |---|---|
-| `{"settings":"get"}` | Device replies on its topic with IP, hostname, firmware version, configuration and chip temperature |
-| `{"settings":"set","<key>":<value>}` | Change a runtime setting and attempt to persist it in NVS Preferences; no write-result reply is sent |
+| `{"settings":"get","requestId":<id>}` | Device replies with settings and echoes the optional request ID |
+| `{"settings":"set","<key>":<value>,"requestId":<id>}` | Change a runtime setting; replies with a correlated `settingsWrite` result after reopening NVS and reading the key back |
 | `{"help":1}` | Device replies with the list of supported commands and setting keys |
 | `{"restart":1}` | Reboot the device |
 | `{"reset":"calibre"}` | Reset calibration data |
 | `{"reset":"wifi"}` | Wipe Wi-Fi + broker settings; device reopens its captive portal (goes offline!) |
 | `{"boardVersion":1}` | Reply with chip model/revision, MAC, SDK and board info |
 | `{"reportFirmwareVersion":1}` | Publish per-module firmware versions to `version` (retained) and to the device topic |
+
+A verified `settings:set` reply looks like
+`{"settingsWrite":"setResult","requestId":42,"nvsVerified":true,"checked":{"NightStartHour":true}}`.
+The firmware closes and reopens Preferences before reading the value; this
+confirms the NVS value in the current boot, not survival across a physical
+power cycle.
 
 ### `settings:set` keys
 
@@ -114,7 +120,9 @@ immediately.
   with ACLs for other clients. CLI-side credentials do not protect the device's
   own connection.
 - Broker address and port are entered in the WiFiManager captive portal on first
-  boot (or after `{"reset":"wifi"}`), not in the source code.
+  boot (or after `{"reset":"wifi"}`), not in the source code. The WPA2 AP
+  password is randomly generated at each portal start and printed only to the
+  USB serial console; a serial connection is needed to provision it.
 - The MQTT client ID is `<DeskName>-<random suffix>`, so multiple devices may share
   a broker as long as their `DeskName` values differ.
 

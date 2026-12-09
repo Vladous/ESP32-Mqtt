@@ -52,6 +52,8 @@ owner-only permissions on Linux/macOS). An alternative path can be given with
   pip install paho-mqtt` – then use `~/.venvs/esp32-mqtt/bin/python` for all
   commands (Debian may also need the `python3-venv` system package).
 - An ESP32 board flashed with the ESP32-Mqtt firmware (see below).
+- The `set` command requires firmware 5.5+ for correlated NVS read-back;
+  immediate control-state reports require firmware 5.2+.
 
 ## Setup instructions for the agent
 
@@ -86,12 +88,11 @@ owner-only permissions on Linux/macOS). An alternative path can be given with
     configured. Copy `ota_secrets.example.h` to `ota_secrets.h`, set the
     password locally, and never commit or share `ota_secrets.h`. Without this
     file the firmware still builds, but Arduino OTA stays off.
-   - On first boot or after Wi-Fi settings are cleared, the device opens a
-     temporary **open Wi-Fi setup access point** for up to five minutes. Set
-     it up while physically supervising the device; anyone nearby can enter
-     Wi-Fi and broker settings. The user enters their Wi-Fi credentials **and
-     the MQTT broker address and port there** – the broker is NOT configured
-     in the source code.
+   - On first boot or after Wi-Fi settings are cleared, connect a USB serial
+     console at 9600 baud. The device prints the temporary WPA2 setup AP name
+     and a fresh random 16-character password, valid for up to five minutes.
+     Enter Wi-Fi credentials **and the MQTT broker address and port** in its
+     captive portal; the broker is NOT configured in the source code.
 
 ## How the protocol works
 
@@ -122,10 +123,11 @@ A device only reacts to targets enabled in its `DeviceType` bitmask; others are
 silently ignored. For settings changes always use the `set` subcommand – it
 validates the key, value type AND value range (client-side safety ranges
 derived from the firmware sources; the firmware itself does not enforce
-ranges), and afterwards reads the settings back from the device to confirm the
-currently reported value (skip with `--no-verify`; keys of disabled features
-cannot be confirmed). This read-back does not verify that NVS persistence
-succeeded or survived a reboot. Interval changes (`CekejOdeslat`,
+ranges), and afterwards requires the firmware to reopen NVS and read the value
+back, then checks the runtime settings reply (skip with `--no-verify`; keys
+omitted by disabled features cannot pass runtime verification). This confirms
+the current NVS read-back; surviving a physical power cycle still requires a
+device reboot test. Interval changes (`CekejOdeslat`,
 `CekejMereni`) are written to Preferences but applied only after a device
 restart. `raw` refuses
 `{"settings":"set",...}` payloads – use it only for the remaining

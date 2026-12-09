@@ -35,6 +35,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - name: Test firmware DB-sync timing logic on host
+        run: |
+          g++ -std=c++11 -Wall -Wextra -Werror firmware-tests/db_sync_gate_test.cpp -o /tmp/db_sync_gate_test
+          /tmp/db_sync_gate_test
       - uses: arduino/setup-arduino-cli@v2
       - name: Install ESP32-S2 platform and libraries
         run: |
