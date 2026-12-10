@@ -30,6 +30,22 @@ jobs:
           name: esp32-mqtt-controller
           path: esp32-mqtt-skill/esp32-mqtt-controller.zip
 
+  skill-posix-tests:
+    name: Skill POSIX permissions and PEP 668 install path
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Verify dependency installation in an isolated venv
+        run: |
+          python -m venv "$RUNNER_TEMP/esp32-mqtt-venv"
+          "$RUNNER_TEMP/esp32-mqtt-venv/bin/python" -m pip install -r esp32-mqtt-skill/scripts/requirements.txt
+          "$RUNNER_TEMP/esp32-mqtt-venv/bin/python" -c "import paho.mqtt.client"
+      - name: Test POSIX config permissions
+        run: python esp32-mqtt-skill/tests/test_cli_posix.py
+
   firmware-build:
     name: ESP32-S2 firmware compile
     runs-on: ubuntu-latest

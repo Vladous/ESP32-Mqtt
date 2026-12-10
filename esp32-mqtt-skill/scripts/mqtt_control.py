@@ -403,6 +403,13 @@ def coerce_setting(key, value):
     return number
 
 
+def record_settings_reply(replies, doc):
+    """Accept only the settings response correlated with our pending request."""
+    request_id = replies["settingsRequestId"]
+    if request_id is not None and doc.get("requestId") == request_id:
+        replies["settings"] = doc
+
+
 def verify_setting(cfg, key, expected):
     """Require correlated NVS and runtime read-backs after a setting change."""
     request_id = time.monotonic_ns()
@@ -416,9 +423,8 @@ def verify_setting(cfg, key, expected):
         kind = classify_message(doc)
         if kind == "settingsWrite" and doc.get("requestId") == request_id:
             replies["write"] = doc
-        elif (kind == "settings"
-              and doc.get("requestId") == replies["settingsRequestId"]):
-            replies["settings"] = doc
+        elif kind == "settings":
+            record_settings_reply(replies, doc)
 
     client = make_client(cfg)
     client.on_message = on_message
@@ -445,6 +451,7 @@ def verify_setting(cfg, key, expected):
             print(f"Verification: NVS write/read-back failed for {key} - NOT confirmed.")
             return False
 
+        replies["settings"] = None
         replies["settingsRequestId"] = time.monotonic_ns()
         client.publish(cfg["topic"], json.dumps({
             "settings": "get", "requestId": replies["settingsRequestId"]

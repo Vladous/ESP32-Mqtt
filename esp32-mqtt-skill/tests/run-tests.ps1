@@ -117,6 +117,17 @@ if ($Online) {
     Stop-Process -Id $resp.Id -ErrorAction SilentlyContinue
     Start-Sleep 2
 
+    # A control command during DB sync ends the gate, then its immediate state
+    # report must reach the already-subscribed CLI.
+    $topicBootControl = "$topic-boot-control"
+    @("MQTT_BROKER=$mqttTestBroker", "DEVICE_TOPIC=$topicBootControl") | Set-Content $cfg
+    $resp = Start-Process python -ArgumentList "$PSScriptRoot\fake_device.py", $topicBootControl, 'boot', $mqttTestBroker -PassThru -NoNewWindow
+    Start-Sleep 5
+    $out = python $script --config $cfg rgb on --color 128 0 255 2>&1 | Out-String
+    Assert 'cli: control receives immediate state during boot DB sync' ($LASTEXITCODE -eq 0 -and $out -match 'State report observed after command' -and $out -match 'spectrumRGB')
+    Stop-Process -Id $resp.Id -ErrorAction SilentlyContinue
+    Start-Sleep 2
+
     # Partial status scenario (settings only -> note)
     $topic2 = "$topic-p"
     @("MQTT_BROKER=$mqttTestBroker", "DEVICE_TOPIC=$topic2") | Set-Content $cfg

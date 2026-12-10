@@ -42,6 +42,7 @@ STATE_REPORT = {
 }
 boot_report_pending = MODE == "boot"
 boot_started = False
+boot_command_received = threading.Event()
 
 
 def publish_delayed_state(client, delay):
@@ -58,7 +59,8 @@ def run_boot_db_sync(client):
     last_request = None
     retries = 0
     while True:
-        time.sleep(1)
+        if boot_command_received.wait(1):
+            return  # Firmware ends the DB-sync wait when a control arrives.
         now = time.monotonic()
         if retries < 6 and (last_request is None or now - last_request >= 5):
             request = {
@@ -95,6 +97,7 @@ def run_boot_db_sync(client):
 
 
 def on_message(client, _userdata, msg, *_args):
+    global boot_report_pending, boot_started
     try:
         doc = json.loads(msg.payload)
     except json.JSONDecodeError:
@@ -111,7 +114,6 @@ def on_message(client, _userdata, msg, *_args):
         if MODE == "full":
             publish_delayed_state(client, 2)
         elif MODE == "boot":
-            global boot_started
             if not boot_started:
                 boot_started = True
                 threading.Thread(target=run_boot_db_sync, args=(client,), daemon=True).start()
@@ -135,6 +137,9 @@ def on_message(client, _userdata, msg, *_args):
             STATE_REPORT["devices"][0]["spectrumRGB"] = doc["spectrumRGB"]
         if "brightness" in doc:
             STATE_REPORT["devices"][0]["brightness"] = doc["brightness"]
+        if MODE == "boot" and boot_report_pending:
+            boot_report_pending = False
+            boot_command_received.set()
         if not boot_report_pending:
             client.publish(TOPIC, json.dumps(STATE_REPORT))
 

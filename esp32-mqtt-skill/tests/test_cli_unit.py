@@ -62,6 +62,19 @@ assert observed["state"] is None
 mqtt_control.record_control_message(observed, sent_at, b'{"devices":[]}', 11)
 assert observed["state"] == {"devices": []}
 
+pending_settings = {"settings": None, "settingsRequestId": None}
+mqtt_control.record_settings_reply(pending_settings, {"NightStartHour": 22})
+assert pending_settings["settings"] is None
+pending_settings["settingsRequestId"] = 123
+mqtt_control.record_settings_reply(
+    pending_settings, {"requestId": 122, "NightStartHour": 21}
+)
+assert pending_settings["settings"] is None
+mqtt_control.record_settings_reply(
+    pending_settings, {"requestId": 123, "NightStartHour": 22}
+)
+assert pending_settings["settings"]["NightStartHour"] == 22
+
 
 class PublishInfo:
     def wait_for_publish(self, timeout=None):
