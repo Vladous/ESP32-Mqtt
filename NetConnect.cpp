@@ -192,6 +192,7 @@ void connectToNetwork() {
 
       // Pravidelně ověř dostupné AP se stejnými údaji. Přepnutí se provede
       // až při výrazně lepším signálu, takže běžné kolísání spojení neruší.
+      int currentRssiForScan = WiFi.RSSI();
       if (!wifiConnecting && !roamScanRunning &&
           currentRssiForScan <= roamWeakRssiThreshold &&
           (now - connectedSince) >= roamMinConnectedMs &&

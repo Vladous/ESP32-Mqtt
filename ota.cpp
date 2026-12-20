@@ -11,6 +11,22 @@
 #endif
 
 static bool otaEnabled = false;
+static bool otaConfigured = false;
+static uint32_t lastOtaStartAttempt = 0;
+static constexpr uint32_t OTA_RETRY_INTERVAL_MS = 5000;
+
+namespace {
+    void startOTA() {
+        if (WiFi.status() != WL_CONNECTED || otaEnabled) {
+            return;
+        }
+
+        ArduinoOTA.begin();
+        otaEnabled = true;
+
+        debugMQTT("OTA: service started");
+    }
+}
 
 void initOTA(const char* hostname) {
   ArduinoOTA.setPassword(ESP32_MQTT_OTA_PASSWORD);

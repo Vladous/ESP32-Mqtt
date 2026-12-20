@@ -41,7 +41,23 @@ void initOTA(const char* hostname) {
 }
 
 void handleOTA() {
-  if (otaEnabled) {
-    ArduinoOTA.handle();
-  }
+    if (WiFi.status() != WL_CONNECTED) {
+        if (otaEnabled) {
+            ArduinoOTA.end();
+            otaEnabled = false;
+            debugMQTT("OTA: service stopped, WiFi disconnected");
+        }
+        return;
+    }
+
+    if (otaConfigured && !otaEnabled &&
+        static_cast<uint32_t>(millis() - lastOtaStartAttempt) >= OTA_RETRY_INTERVAL_MS) {
+
+        lastOtaStartAttempt = millis();
+        startOTA();
+    }
+
+    if (otaEnabled) {
+        ArduinoOTA.handle();
+    }
 }
