@@ -1,6 +1,5 @@
 #include <WiFiManager.h>
 #include <Preferences.h>
-#include <esp_random.h>
 #include "wifiManagerHandler.h"
 #include "mqttHandler.h"    // kvůli WIFI_HOSTNAME a MQTT param
 #include "config.h"         // kvůli globálním proměnným jako mqtt_server, mqtt_port, atd.
@@ -14,17 +13,6 @@ extern char mqtt_port[6];
 // extern char mqtt_password[32];
 
 WiFiManager wifiManager;
-
-static String makeProvisioningPassword() {
-  // Wi-Fi is enabled above; 32 choices make the low five RNG bits unbiased.
-  static const char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  char password[17];
-  for (size_t i = 0; i < sizeof(password) - 1; ++i) {
-    password[i] = alphabet[esp_random() & 0x1F];
-  }
-  password[sizeof(password) - 1] = '\0';
-  return String(password);
-}
 
 bool setupWiFi() {
   WiFi.setHostname(WIFI_HOSTNAME);
@@ -45,7 +33,7 @@ bool setupWiFi() {
 
   // 1) Nejprve zkoušej připojení na již uložené WiFi údaje (STA) s postupným zpomalováním.
   //    Teprve po delší době bez úspěchu přepneme do WiFiManager portálu.
-  const unsigned long stationTryWindowMs = 30000UL;    // počáteční čekání, ne blokovat start několik minut
+  const unsigned long stationTryWindowMs = 180000UL;    // počáteční čekání, ne blokovat start několik minut
   const unsigned long backoffStartMs = 4000UL;
   const unsigned long backoffMaxMs = 30000UL;
 
@@ -115,15 +103,9 @@ bool setupWiFi() {
   // wifiManager.addParameter(&custom_mqtt_password);
 
   String apName = String(WIFI_HOSTNAME) + "_AP";
-  String apPassword = makeProvisioningPassword();
-  wifiManager.setConfigPortalTimeout(300); // 5 minut na ruční zásah
+   wifiManager.setConfigPortalTimeout(300); // 5 minut na ruční zásah
 
-  Serial.print("Wi-Fi setup AP: ");
-  Serial.println(apName);
-  Serial.print("Temporary Wi-Fi setup password (USB serial): ");
-  Serial.println(apPassword);
-
-  if (wifiManager.autoConnect(apName.c_str(), apPassword.c_str())) {
+  if (wifiManager.autoConnect(apName.c_str())) {
     // Připojeno OK → načti hodnoty
     strlcpy(ssid, WiFi.SSID().c_str(), sizeof(ssid));
     strlcpy(password, WiFi.psk().c_str(), sizeof(password));

@@ -89,8 +89,12 @@ bool updateConfigString(JsonDocument& doc, const char* key, String& configValue,
     }
     if (!valid) return false;
   }
-  configValue = strValue;
-  return preferences.putString(key, configValue) > 0;
+  if (preferences.putString(key, strValue) != strValue.length()) {
+        return false;
+    }
+
+    configValue = strValue;
+    return true;
 }
 
 // Helper pro update stavu LED s brightness
@@ -492,16 +496,24 @@ void sendHelpResponse() {
 }
 
 void debugMQTT(const String& message) {
-  String messageJson = "{\"device\":\"" + String(SvetloChr) + "\",\"message\":\"" + message + "\"}";
-  client.publish("logs", messageJson.c_str());
+  if (client.connected()) {
+    JsonDocument doc;
+    doc["device"] = SvetloChr;
+    doc["message"] = message;
+    char output[256];
+    serializeJson(doc, output, sizeof(output));
+    client.publish("logs", output, false);
+  }
 }
 
 void reportFirmwareVersion() {
-  String payload = buildModuleVersionsJson();
+  const String payload = buildModuleVersionsJson();
   // Publikuj do centrálního topicu verzí a současně i na device topic
   // (snazší testování bez nutnosti extra subscribe na "version").
-  client.publish("version", payload.c_str(), true);
-  client.publish(SvetloChr, payload.c_str());
+  if (client.connected()) {
+  	client.publish("version", payload.c_str(), true);
+  	client.publish(SvetloChr, payload.c_str());
+	}
 }
 
 void requestDbStateRestore() {
@@ -534,7 +546,6 @@ bool isAwaitingDbStateRestore() {
 void reportBoardVersion() {
   StaticJsonDocument<1024> doc;
 
-#if defined(ESP32)
   doc["chip_model"] = ESP.getChipModel();
   doc["chip_rev"] = ESP.getChipRevision();
   doc["mac"] = String((uint64_t)ESP.getEfuseMac(), HEX);
@@ -542,15 +553,7 @@ void reportBoardVersion() {
   doc["board"] = ARDUINO_BOARD;
   doc["variant"] = ARDUINO_VARIANT;
 
-#elif defined(ESP8266)
-  doc["chip_model"] = "ESP8266";
-  doc["chip_id"] = ESP.getChipId();
-  doc["core"] = ESP.getCoreVersion();
-  doc["sdk"] = ESP.getSdkVersion();
-  doc["boot_ver"] = ESP.getBootVersion();
-#endif
-
   char buffer[1024];
   serializeJson(doc, buffer);
-  client.publish(SvetloChr, buffer);
+  if (client.connected()) client.publish(SvetloChr, buffer);
 }

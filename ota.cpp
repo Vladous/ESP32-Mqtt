@@ -7,18 +7,12 @@
 #endif
 
 #ifndef ESP32_MQTT_OTA_PASSWORD
-#define ESP32_MQTT_OTA_PASSWORD ""
+#define ESP32_MQTT_OTA_PASSWORD "1"
 #endif
 
 static bool otaEnabled = false;
 
 void initOTA(const char* hostname) {
-  // OTA stays disabled unless the user supplies a private, strong password.
-  if (std::strlen(ESP32_MQTT_OTA_PASSWORD) < 16) {
-    Serial.println("OTA disabled: configure a private password (16+ characters) in ota_secrets.h.");
-    return;
-  }
-
   ArduinoOTA.setPassword(ESP32_MQTT_OTA_PASSWORD);
   ArduinoOTA.setHostname(hostname);
 
@@ -47,7 +41,23 @@ void initOTA(const char* hostname) {
 }
 
 void handleOTA() {
-  if (otaEnabled) {
-    ArduinoOTA.handle();
-  }
+    if (WiFi.status() != WL_CONNECTED) {
+        if (otaEnabled) {
+            ArduinoOTA.end();
+            otaEnabled = false;
+            debugMQTT("OTA: service stopped, WiFi disconnected");
+        }
+        return;
+    }
+
+    if (otaConfigured && !otaEnabled &&
+        static_cast<uint32_t>(millis() - lastOtaStartAttempt) >= OTA_RETRY_INTERVAL_MS) {
+
+        lastOtaStartAttempt = millis();
+        startOTA();
+    }
+
+    if (otaEnabled) {
+        ArduinoOTA.handle();
+    }
 }

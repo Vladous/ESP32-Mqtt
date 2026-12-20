@@ -91,7 +91,7 @@ void connectToNetwork() {
   const unsigned long roamScanIntervalMs = 300000UL;  // 5 min
   const unsigned long roamMinConnectedMs = 180000UL;  // minimálně 3 minuty na aktuálním AP
   const int roamMinImprovementDb = 14;                // přepínat jen při výrazně lepším signálu
-  const int roamWeakRssiThreshold = -75;               // slabý signál v dBm
+  const int roamWeakRssiThreshold = -85;               // slabý signál v dBm
 
   const unsigned long now = millis();
 
@@ -174,7 +174,7 @@ void connectToNetwork() {
             bool currentlyWeakAndBetter = (currentRssi <= roamWeakRssiThreshold) && (improvement > 0);
 
             if (differentAp && (strongImprovement || currentlyWeakAndBetter)) {
-              debugMQTT("WiFi roaming: RSSI " + String(currentRssi) + " -> " + String(bestRoamRssi) + ", switching AP");
+              //debugMQTT("WiFi roaming: RSSI " + String(currentRssi) + " -> " + String(bestRoamRssi) + ", switching AP");
               WiFi.disconnect(false, false);
               WiFi.begin(ssid, password, 0, bestRoamBssid, true);
 
@@ -193,6 +193,7 @@ void connectToNetwork() {
       // Pravidelně ověř dostupné AP se stejnými údaji. Přepnutí se provede
       // až při výrazně lepším signálu, takže běžné kolísání spojení neruší.
       if (!wifiConnecting && !roamScanRunning &&
+          currentRssiForScan <= roamWeakRssiThreshold &&
           (now - connectedSince) >= roamMinConnectedMs &&
           (now - lastRoamScanAt) >= roamScanIntervalMs) {
         lastRoamScanAt = now;
