@@ -16,8 +16,12 @@ WiFiManager wifiManager;
 
 bool setupWiFi() {
   WiFi.setHostname(WIFI_HOSTNAME);
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
 
   if (WiFi.isConnected()) {
+    strlcpy(ssid, WiFi.SSID().c_str(), sizeof(ssid));
+    strlcpy(password, WiFi.psk().c_str(), sizeof(password));
     // WiFi už je připojeno, načti uložené MQTT údaje z Preferences
     Preferences preferences;
     preferences.begin(PREF_NAMESPACE, true); // pouze pro čtení
@@ -31,18 +35,26 @@ bool setupWiFi() {
     return true;
   }
 
-  // 1) Nejprve zkoušej připojení na již uložené WiFi údaje (STA) s postupným zpomalováním.
-  //    Teprve po delší době bez úspěchu přepneme do WiFiManager portálu.
-  const unsigned long stationTryWindowMs = 180000UL;    // počáteční čekání, ne blokovat start několik minut
+  // 1) Nejprve zkoušej uložené SSID a heslo přes všechna AP stejné sítě.
+  //    Po delším neúspěchu WiFiManager zkusí uložené údaje znovu a případně otevře AP.
+  const unsigned long stationTryWindowMs = 180000UL;    // zkusej ulozene SSID az 3 minuty
   const unsigned long backoffStartMs = 4000UL;
   const unsigned long backoffMaxMs = 30000UL;
 
   unsigned long backoffMs = backoffStartMs;
   unsigned long startedAt = millis();
-  bool hasStoredCredentials = WiFi.SSID().length() > 0;
+  const String storedSsid = WiFi.SSID();
+  const String storedPassword = WiFi.psk();
+  const bool hasStoredCredentials = storedSsid.length() > 0;
 
   WiFi.mode(WIFI_STA);
-  WiFi.begin();  // použije uložené credentials z NVS
+  if (hasStoredCredentials) {
+    storedSsid.toCharArray(ssid, sizeof(ssid));
+    storedPassword.toCharArray(password, sizeof(password));
+    WiFi.begin(ssid, password);  // připoj se k libovolnému AP se stejným SSID
+  } else {
+    WiFi.begin();
+  }
 
   while (WiFi.status() != WL_CONNECTED) {
     if ((millis() - startedAt) >= stationTryWindowMs) {
@@ -59,7 +71,11 @@ bool setupWiFi() {
     }
 
     WiFi.disconnect(false);
-    WiFi.begin();
+    if (hasStoredCredentials) {
+      WiFi.begin(ssid, password);
+    } else {
+      WiFi.begin();
+    }
 
     if (backoffMs < backoffMaxMs) {
       backoffMs = min(backoffMs * 2, backoffMaxMs);
@@ -81,14 +97,6 @@ bool setupWiFi() {
     savedPort.toCharArray(mqtt_port, sizeof(mqtt_port));
 
     return true;
-  }
-
-  // Nedostupný router není důvod pro otevření konfiguračního portálu.
-  // WiFi.begin() používá údaje uložené v NVS a WiFi je bude dál obnovovat
-  // z hlavní smyčky, až se infrastruktura po výpadku napájení vrátí.
-  if (hasStoredCredentials || WiFi.SSID().length() > 0) {
-    Serial.println("Ulozene WiFi udaje jsou k dispozici, WiFiManager se nespousti.");
-    return false;
   }
 
   // Parametry pro MQTT

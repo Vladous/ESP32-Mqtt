@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include "config.h"          // mqtt_server[], mqtt_port[], ManualConfig
 
-inline constexpr const char* MODULE_VERSION_NET_CONNECT = "5.7";
+inline constexpr const char* MODULE_VERSION_NET_CONNECT = "5.8";
 
 #include <WiFi.h>
 

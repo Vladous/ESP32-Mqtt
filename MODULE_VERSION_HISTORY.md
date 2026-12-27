@@ -95,8 +95,9 @@ Doporuceny format zapisu:
 
 ## NetConnect (NetConnect.cpp, NetConnect.h)
 
-- Aktualni verze: `5.7`
+- Aktualni verze: `5.8`
 - Historie:
+  - `2026-12-27 | 5.8 | Zachovany RSSI roaming; po nalezeni AP se zarizeni pripojuje pres SSID a heslo bez trvaleho pripnuti BSSID.`
   - `2026-12-09 | 5.7 | Doplnena chybejici hranice slabeho RSSI (-75 dBm), kterou pouziva rizeny Wi-Fi roaming; oprava chyby kompilace.`
   - `2026-09-05 | 5.5 | Ochrana proti pripojovani s prazdnymi Wi-Fi udaji a pravidelne hledani silnejsiho AP se stejnym SSID.`
   - `2026-07-21 | 5.4 | Obnoven rizeny roaming jen pri opravdu slabem signalu s delsim intervalem scanu a prisnejsimi podminkami pro prepinani AP.`
@@ -128,8 +129,9 @@ Doporuceny format zapisu:
 
 ## wifiManagerHandler (wifiManagerHandler.cpp, wifiManagerHandler.h)
 
-- Aktualni verze: `5.2`
+- Aktualni verze: `5.3`
 - Historie:
+  - `2026-12-27 | 5.3 | Pouziva ulozene SSID a heslo; po 3 minutach neuspesneho pripojovani spusti WiFiManager jako zalozni provisioning.`
   - `2026-12-09 | 5.2 | Wi-Fi provisioning AP už není otevřený: pro každé spuštění portálu se vytvoří náhodné 16znakové heslo z ESP32 RNG a zobrazí se pouze na USB sériové konzoli.`
   - `2026-09-05 | 5.1 | WiFiManager se spousti pouze pri chybejicich ulozenych credentials; docasny vypadek routeru se resi opakovanym pripojovanim.`
   - `2026-07-14 | 5.0 | Aktualni stav dle MODULE_VERSION_WIFI_MANAGER.`

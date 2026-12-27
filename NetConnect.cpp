@@ -176,7 +176,9 @@ void connectToNetwork() {
             if (differentAp && (strongImprovement || currentlyWeakAndBetter)) {
               //debugMQTT("WiFi roaming: RSSI " + String(currentRssi) + " -> " + String(bestRoamRssi) + ", switching AP");
               WiFi.disconnect(false, false);
-              WiFi.begin(ssid, password, 0, bestRoamBssid, true);
+              // Keep the RSSI scan, but let ESP32 join via SSID/password so
+              // the next boot is not pinned to one router's BSSID.
+              WiFi.begin(ssid, password);
 
               wifiConnecting = true;
               wifiStartTime = now;

@@ -92,6 +92,10 @@ owner-only permissions on Linux/macOS). An alternative path can be given with
      and a fresh random 16-character password, valid for up to five minutes.
      Enter Wi-Fi credentials **and the MQTT broker address and port** in its
      captive portal; the broker is NOT configured in the source code.
+     After provisioning, the firmware reuses the saved SSID and password for
+     every access point with that network name; it does not pin one router.
+     If none connect for three minutes, WiFiManager opens the setup AP as a
+     fallback; when saved credentials work, they need not be entered again.
 
 ## How the protocol works
 

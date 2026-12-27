@@ -123,6 +123,10 @@ immediately.
   boot (or after `{"reset":"wifi"}`), not in the source code. The WPA2 AP
   password is randomly generated at each portal start and printed only to the
   USB serial console; a serial connection is needed to provision it.
+- After setup the firmware reconnects with the saved SSID and password without
+  pinning a specific BSSID, so multiple access points can share those credentials.
+  If none connect for three minutes, WiFiManager opens its setup AP as a fallback;
+  a working saved network does not require credentials to be entered again.
 - The MQTT client ID is `<DeskName>-<random suffix>`, so multiple devices may share
   a broker as long as their `DeskName` values differ.
 
