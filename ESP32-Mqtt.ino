@@ -318,9 +318,10 @@ void setup() {
 }
 
 void loop() {
+  yield();
+  connectToNetwork();
   handleOTA();
   OZap = Zap;
-  connectToNetwork();
   if (client.connected()) client.loop();
   extendedSwitchDispatcher();
   if (shouldMeasure) {

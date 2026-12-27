@@ -85,6 +85,9 @@ void initConnection() {
   Serial.print("MQTT server: "); Serial.println(mqtt_server);
   Serial.print("MQTT port: "); Serial.println(mqtt_port);
 
+  if (!client.setBufferSize(1024)) {
+    Serial.println("MQTT chyba: nelze nastavit buffer na 1024 B");
+  }
   client.setServer(mqtt_server, atoi(mqtt_port));
   client.setCallback(callback);
   client.setKeepAlive(30);

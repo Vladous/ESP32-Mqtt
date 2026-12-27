@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <ArduinoOTA.h>
 
-inline constexpr const char* MODULE_VERSION_OTA = "4.1";
+inline constexpr const char* MODULE_VERSION_OTA = "4.2";
 
 void initOTA(const char* hostname);
 void handleOTA();

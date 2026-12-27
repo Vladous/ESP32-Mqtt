@@ -14,8 +14,8 @@ Complete reference of topics and JSON payloads understood by the
 | `<DEVICE_TOPIC>/db-sync` | from device | Request to an optional external state database after boot |
 | `<DEVICE_TOPIC>/db-sync-result` | from device | Result of the DB sync attempt |
 
-All payloads are JSON. Maximum payload size is ~950 bytes
-(`MQTT_MAX_PACKET_SIZE 1024` in PubSubClient).
+All payloads are JSON. The firmware sets the PubSubClient buffer to 1024 bytes
+at startup, allowing payloads up to roughly 950 bytes.
 
 ## Device control payloads (publish to `<DEVICE_TOPIC>`)
 
@@ -141,5 +141,5 @@ package intentionally contains no firmware files.
 - Arduino libraries required (Library Manager): `ArduinoJson`, `PubSubClient`
   (knolleary), `WiFiManager` (tzapu), `DHTesp` (only with the DHT sensor
   enabled), on top of the standard ESP32 Arduino core (provides WiFi, Ticker,
-  Preferences, ArduinoOTA). For payloads over 238 bytes raise
-  `MQTT_MAX_PACKET_SIZE` to 1024 in `PubSubClient.h`.
+  Preferences, ArduinoOTA). The firmware sets PubSubClient's buffer to 1024
+  bytes at startup.

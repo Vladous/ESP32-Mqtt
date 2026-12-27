@@ -81,8 +81,7 @@ owner-only permissions on Linux/macOS). An alternative path can be given with
      connected. Sensors (DHT, clap, wave, current) are enabled separately in
      `config.h`.
    - Build with Arduino IDE / arduino-cli: ESP32 Arduino core + libraries
-     `ArduinoJson`, `PubSubClient` (raise `MQTT_MAX_PACKET_SIZE` to 1024 in
-     `PubSubClient.h` for payloads over 238 bytes), `WiFiManager`, `DHTesp`
+     `ArduinoJson`, `PubSubClient`, `WiFiManager`, `DHTesp`
      (only with the DHT sensor).
    - OTA is disabled unless a private password of at least 16 characters is
     configured. Copy `ota_secrets.example.h` to `ota_secrets.h`, set the
